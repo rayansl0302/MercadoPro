@@ -20,7 +20,7 @@ function calcular(l, totalCaseiro) {
   const preco = l.precoManual !== '' && l.precoManual != null ? num(l.precoManual) : base;
   return { c, qProduto, preco, total: arred(qProduto * preco) };
 }
-const nomeItem = (l, c) => (c.id === 'e1' && l.sabor ? `PÃO DE ${l.sabor.toUpperCase()}` : c.descricao);
+const nomeItem = (l, c) => ((c.id === 'e1' || c.id === 'e9') && l.sabor ? `PÃO DE ${l.sabor.toUpperCase()}` : c.descricao);
 const fmtQtd = (n) => String(Math.round(n * 1000) / 1000).replace('.', ',');
 const rotuloUnidade = (c) => (ehKg(c.unidade) ? 'kg' : c.unidade === 'bandeja' ? 'bandeja(s)' : c.unidade === 'prato' ? 'prato(s)' : 'un');
 
@@ -28,7 +28,7 @@ const rotuloUnidade = (c) => (ehKg(c.unidade) ? 'kg' : c.unidade === 'bandeja' ?
 function descreverItem(l, x) {
   const q = x.qProduto;
   const base = String(x.c.descricao).split(' - ')[0].replace(/ \(kg\)/i, '').toLowerCase();
-  if (x.c.id === 'e1') return `${fmtQtd(q)} ${q === 1 ? 'pão' : 'pães'} ${l.sabor ? `de ${l.sabor}` : 'caseiros'}`;
+  if (x.c.id === 'e1' || x.c.id === 'e9') return `${fmtQtd(q)} ${q === 1 ? 'pão' : 'pães'} ${l.sabor ? `de ${l.sabor}` : x.c.id === 'e9' ? 'especiais' : 'caseiros'}`;
   if (ehKg(x.c.unidade)) return `${l.unidadeQtd === 'g' ? `${fmtQtd(num(l.quantidade))} g` : `${fmtQtd(q)} kg`} de ${base}`;
   const un = x.c.unidade === 'prato' ? (q === 1 ? 'prato' : 'pratos') : x.c.unidade === 'bandeja' ? (q === 1 ? 'bandeja' : 'bandejas') : '';
   return `${fmtQtd(q)} ${un ? `${un} de ` : ''}${base}`;
@@ -90,7 +90,7 @@ export function Orcamento() {
   return (
     <div className="space-y-4">
       <Secao titulo="Orçamento de entrega">
-        <p className="mb-2 text-xs text-slate-600">Cole a lista do cliente (um item por linha, com a quantidade antes ou depois do nome). Tudo vira pão ou lanche da tabela de entrega: o que não for um lanche conhecido (sal, milho, leite...) é sabor de pão caseiro, R$ 0,40 cada, e R$ 0,30 em todos quando a soma dos pães passa de 150.</p>
+        <p className="mb-2 text-xs text-slate-600">Cole a lista do cliente (um item por linha, com a quantidade antes ou depois do nome). Tudo vira pão ou lanche da tabela de entrega: o que não for um lanche conhecido (sal, milho, leite...) é sabor de pão caseiro, R$ 0,40 cada, e R$ 0,30 em todos quando a soma dos pães caseiros passa de 150. Os sabores especiais (cacau, cebola, cenoura, orégano) são R$ 0,50 sempre.</p>
         <textarea className={`${entrada} h-40 font-mono`} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={'Sal 100\nMilho 50\nLeite 50\n250 Paes'} />
         <div className="mt-2 flex items-center gap-3">
           <button type="button" disabled={ocupado || !texto.trim()} onClick={interpretar} className="rounded-lg bg-marca px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{ocupado ? 'Calculando…' : 'Calcular orçamento'}</button>

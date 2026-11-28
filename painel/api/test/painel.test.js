@@ -672,11 +672,13 @@ describe('orçamento de entrega', () => {
     expect(r.statusCode, r.body).toBe(200);
     const ls = r.json().linhas;
     expect(ls.length).toBe(9);
-    // sal, milho, leite... são sabores de pão caseiro, nunca produtos do estoque
-    for (const l of ls.slice(0, 8)) {
+    // sal, milho, leite... são sabores de pão caseiro (0,40; 0,30 com 150+), nunca produtos do estoque
+    for (const l of [ls[0], ls[1], ls[2], ls[7]]) {
       expect(l.candidatos[l.escolhido]).toMatchObject({ origem: 'entrega', id: 'e1', preco: 0.4, qtdFaixa: 150, precoFaixa: 0.3 });
       expect(l.unidadeQtd).toBe('un');
     }
+    // cacau, cebola, cenoura e orégano são especiais: R$ 0,50 sempre, sem faixa
+    for (const l of ls.slice(3, 7)) expect(l.candidatos[l.escolhido]).toMatchObject({ id: 'e9', preco: 0.5, qtdFaixa: null });
     expect(ls[0]).toMatchObject({ sabor: 'sal', quantidade: 100 });
     expect(ls[2]).toMatchObject({ sabor: 'leite', quantidade: 50 });
     expect(ls[6].sabor).toBe('orégano');

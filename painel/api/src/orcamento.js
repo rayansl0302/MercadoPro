@@ -11,7 +11,10 @@ export const ENTREGA = [
   { id: 'e6', descricao: 'PÃO PIZZA - PRATO', unidade: 'prato', preco: 6, termos: 'pao pizza' },
   { id: 'e7', descricao: 'PÃO DE HOT DOG - PACOTE (KG)', unidade: 'kg', preco: 14.99, termos: 'pao hot dog' },
   { id: 'e8', descricao: 'PÃO DE HAMBÚRGUER - PACOTE (KG)', unidade: 'kg', preco: 14.99, termos: 'pao hamburguer' },
+  // sabores especiais: R$0,50 cada, sempre, sem faixa de desconto e sem entrar na conta dos 150 pães caseiros
+  { id: 'e9', descricao: 'PÃO ESPECIAL', unidade: 'un', preco: 0.5, termos: 'pao especial' },
 ];
+const ESPECIAIS = new Set(['cacau', 'cebola', 'cenoura', 'oregano']);
 
 const UNIDADES = {
   kg: 'kg', kgs: 'kg', quilo: 'kg', quilos: 'kg',
@@ -58,6 +61,7 @@ const CASEIRO = ENTREGA[0];
 export function candidatosEntrega(tokens) {
   const q = tokens.filter((t) => t !== 'pao' && t !== 'mini');
   if (!q.length) return { candidatos: [paraCandidato(CASEIRO)], sabor: false };
+  if (q.some((t) => ESPECIAIS.has(t))) return { candidatos: [paraCandidato(ENTREGA[8]), paraCandidato(CASEIRO)], sabor: true };
   const achados = ENTREGA.filter((e) => {
     const alvo = fichas(e.descricao + ' ' + e.termos);
     return q.every((t) => alvo.some((a) => a === t || a.startsWith(t)));
