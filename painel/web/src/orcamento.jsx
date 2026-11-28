@@ -40,6 +40,10 @@ export function Orcamento() {
   const [erro, setErro] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const [copiado, setCopiado] = useState(false);
+  // valores personalizáveis: entrega (lembrada neste navegador) e sinal para iniciar a produção (50% do total, a menos que digite outro)
+  const [entrega, setEntregaTxt] = useState(() => { try { return localStorage.getItem('orcamento_entrega') ?? '40,00'; } catch { return '40,00'; } });
+  const [sinalManual, setSinalManual] = useState('');
+  const setEntrega = (v) => { setEntregaTxt(v); try { localStorage.setItem('orcamento_entrega', v); } catch { /* sem armazenamento */ } };
 
   const interpretar = async () => {
     setErro(''); setOcupado(true);
@@ -69,6 +73,11 @@ export function Orcamento() {
   const caseiros = calc.reduce((s, x) => s + (x && x.c.id === 'e1' ? x.total : 0), 0);
   const faixa = totalCaseiro >= 150;
   const semProduto = (linhas ?? []).filter((_, i) => !calc[i]).length;
+  const valorEntrega = Math.max(0, num(entrega));
+  const totalComEntrega = arred(total + valorEntrega);
+  const sinalAuto = arred(totalComEntrega * 0.5);
+  const sinal = sinalManual.trim() !== '' ? Math.max(0, num(sinalManual)) : sinalAuto;
+  const totalPaes = (linhas ?? []).reduce((s, l) => (['e1', 'e9'].includes(l.candidatos[l.escolhido]?.id) ? s + num(l.quantidade) : s), 0);
 
   const mensagem = useMemo(() => {
     if (!linhas) return '';
@@ -79,9 +88,11 @@ export function Orcamento() {
     }).filter(Boolean);
     if (!itens.length) return '';
     const nota = totalCaseiro > 0 && faixa ? `\n\nComo o pedido tem mais de 150 pães, cada pão fica por ${moeda(0.3)}.` : '';
-    const paes = totalCaseiro > 0 ? ` (${fmtQtd(totalCaseiro)} ${totalCaseiro === 1 ? 'pão' : 'pães'})` : '';
-    return `Olá! Segue o orçamento do seu pedido para entrega:\n\n${itens.join('\n')}${nota}\n\n*Total: ${moeda(total)}*${paes}\n\nQualquer dúvida é só me chamar! 😊`;
-  }, [linhas, calc, total, totalCaseiro, faixa]);
+    const paes = totalPaes > 0 ? ` (${fmtQtd(totalPaes)} ${totalPaes === 1 ? 'pão' : 'pães'})` : '';
+    const linhaEntrega = valorEntrega > 0 ? `\n\nValor de entrega: ${moeda(valorEntrega)}` : '';
+    const linhaSinal = sinal > 0 ? `\n\nValor para iniciarmos a produção: ${moeda(sinal)}` : '';
+    return `Olá! Segue o orçamento do seu pedido para entrega:\n\n${itens.join('\n')}${nota}${linhaEntrega}\n\n*Total com entrega: ${moeda(totalComEntrega)}*${paes}${linhaSinal}\n\nQualquer dúvida é só me chamar! 😊`;
+  }, [linhas, calc, totalCaseiro, faixa, totalPaes, valorEntrega, totalComEntrega, sinal]);
 
   const copiar = async () => {
     try { await navigator.clipboard.writeText(mensagem); setCopiado(true); setTimeout(() => setCopiado(false), 2000); } catch { setErro('Não consegui copiar sozinho: selecione o texto e copie.'); }
@@ -154,10 +165,23 @@ export function Orcamento() {
 
       {mensagem && (
         <Secao titulo="Texto para enviar ao cliente">
+          <div className="mb-3 grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-xs text-slate-500">Valor da entrega (R$)</span>
+              <input className={entrada} inputMode="decimal" value={entrega} onChange={(e) => setEntrega(e.target.value)} />
+            </label>
+            <label className="block">
+              <span className="text-xs text-slate-500">Valor para iniciar a produção (R$){sinalManual.trim() === '' ? ' · 50% do total' : ''}</span>
+              <div className="flex gap-2">
+                <input className={entrada} inputMode="decimal" value={sinalManual} onChange={(e) => setSinalManual(e.target.value)} placeholder={String(sinalAuto).replace('.', ',')} />
+                {sinalManual.trim() !== '' && <button type="button" className="rounded border border-slate-300 px-3 text-sm" onClick={() => setSinalManual('')}>50%</button>}
+              </div>
+            </label>
+          </div>
           <textarea className={`${entrada} h-56 font-mono`} readOnly value={mensagem} onFocus={(e) => e.target.select()} />
           <div className="mt-2 flex items-center gap-3">
             <button type="button" onClick={copiar} className="rounded-lg bg-marca px-4 py-2 text-sm font-medium text-white">{copiado ? 'Copiado!' : 'Copiar'}</button>
-            <span className="text-lg font-semibold">{moeda(total)}</span>
+            <span className="text-lg font-semibold">{moeda(totalComEntrega)}</span><span className="text-sm text-slate-500">pães {moeda(total)} + entrega {moeda(valorEntrega)}</span>
           </div>
         </Secao>
       )}
