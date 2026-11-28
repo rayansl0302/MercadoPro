@@ -24,16 +24,6 @@ const nomeItem = (l, c) => ((c.id === 'e1' || c.id === 'e9') && l.sabor ? `PÃO 
 const fmtQtd = (n) => String(Math.round(n * 1000) / 1000).replace('.', ',');
 const rotuloUnidade = (c) => (ehKg(c.unidade) ? 'kg' : c.unidade === 'bandeja' ? 'bandeja(s)' : c.unidade === 'prato' ? 'prato(s)' : 'un');
 
-// frase natural para o cliente: "100 pães de sal", "2 pratos de mini esfirra", "3 kg de pão de hot dog"
-function descreverItem(l, x) {
-  const q = x.qProduto;
-  const base = String(x.c.descricao).split(' - ')[0].replace(/ \(kg\)/i, '').toLowerCase();
-  if (x.c.id === 'e1' || x.c.id === 'e9') return `${fmtQtd(q)} ${q === 1 ? 'pão' : 'pães'} ${l.sabor ? `de ${l.sabor}` : x.c.id === 'e9' ? 'especiais' : 'caseiros'}`;
-  if (ehKg(x.c.unidade)) return `${l.unidadeQtd === 'g' ? `${fmtQtd(num(l.quantidade))} g` : `${fmtQtd(q)} kg`} de ${base}`;
-  const un = x.c.unidade === 'prato' ? (q === 1 ? 'prato' : 'pratos') : x.c.unidade === 'bandeja' ? (q === 1 ? 'bandeja' : 'bandejas') : '';
-  return `${fmtQtd(q)} ${un ? `${un} de ` : ''}${base}`;
-}
-
 export function Orcamento() {
   const [texto, setTexto] = useState('');
   const [linhas, setLinhas] = useState(null);
@@ -84,7 +74,8 @@ export function Orcamento() {
     const itens = linhas.map((l, i) => {
       const x = calc[i];
       if (!x) return null;
-      return `• ${descreverItem(l, x)} – ${moeda(x.total)}`;
+      const un = ehKg(x.c.unidade) ? (l.unidadeQtd === 'g' ? `${fmtQtd(num(l.quantidade))} g` : `${fmtQtd(x.qProduto)} kg`) : `${fmtQtd(x.qProduto)} ${rotuloUnidade(x.c)}`;
+      return `• ${bonito(nomeItem(l, x.c))}: ${un} × ${moeda(x.preco)} = ${moeda(x.total)}`;
     }).filter(Boolean);
     if (!itens.length) return '';
     const nota = totalCaseiro > 0 && faixa ? `\n\nComo o pedido tem mais de 150 pães, cada pão fica por ${moeda(0.3)}.` : '';
