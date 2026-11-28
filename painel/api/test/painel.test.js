@@ -658,26 +658,32 @@ describe('orçamento de entrega', () => {
     expect(lerLinha('   ')).toBeNull();
     expect(interpretarQuantidade(100, null, 'KG')).toMatchObject({ unidade: 'g', adivinhado: true });
     expect(interpretarQuantidade(10, null, 'KG')).toMatchObject({ unidade: 'kg', adivinhado: true });
-    expect(interpretarQuantidade(10, null, 'UN')).toMatchObject({ unidade: 'un', adivinhado: false });
+    expect(interpretarQuantidade(10, null, 'un')).toMatchObject({ unidade: 'un', adivinhado: false });
   });
 
-  it('acha o preço de entrega do pão e o preço de venda do estoque', async () => {
+  it('tudo que é colado é pão ou lanche da tabela de entrega, sem olhar o estoque', async () => {
     const L = loja.id;
     await pool.query(
       `INSERT INTO espelho.produtos (loja_id, id, descricao, quantidade, preco, un_comercial) VALUES
-         ($1, 71, 'SAL REFINADO', '5', '3.00', 'KG'), ($1, 72, 'LEITE INTEGRAL', '5', '5.00', 'UN'), ($1, 73, 'LEITE CONDENSADO', '5', '8.00', 'UN')`, [L]);
+         ($1, 71, 'SAL REFINADO', '5', '3.00', 'KG'), ($1, 72, 'LEITE INTEGRAL', '5', '5.00', 'UN')`, [L]);
     const { cookie } = await sessao();
-    const r = await app.inject({ method: 'POST', url: '/api/painel/orcamento/interpretar', headers: { ...H, cookie }, payload: { texto: 'Sal 100\nLeite 2\n250 Paes\nxyzabc 3' } });
+    const texto = 'Sal 100\nMilho 50\nLeite 50\nCacau 20\nCebola 10\nCenoura 10\nOrégano 10\n250 Paes\n2 mini esfirra';
+    const r = await app.inject({ method: 'POST', url: '/api/painel/orcamento/interpretar', headers: { ...H, cookie }, payload: { texto } });
     expect(r.statusCode, r.body).toBe(200);
-    const [sal, leite, pao, nada] = r.json().linhas;
-    expect(sal.candidatos[0]).toMatchObject({ origem: 'estoque', descricao: 'SAL REFINADO', preco: 3 });
-    expect(sal).toMatchObject({ quantidade: 100, unidadeQtd: 'g', adivinhado: true });
-    expect(leite.candidatos.length).toBe(2);
-    expect(leite.candidatos[leite.escolhido].descricao).toBe('LEITE INTEGRAL');
-    expect(pao.candidatos[pao.escolhido]).toMatchObject({ origem: 'entrega', id: 'e1', preco: 0.4, qtdFaixa: 150, precoFaixa: 0.3 });
-    expect(pao.quantidade).toBe(250);
-    expect(nada.escolhido).toBe(-1);
-    const b = await obter(cookie, '/api/painel/orcamento/buscar?q=leite');
-    expect(b.candidatos.length).toBe(2);
+    const ls = r.json().linhas;
+    expect(ls.length).toBe(9);
+    // sal, milho, leite... são sabores de pão caseiro, nunca produtos do estoque
+    for (const l of ls.slice(0, 8)) {
+      expect(l.candidatos[l.escolhido]).toMatchObject({ origem: 'entrega', id: 'e1', preco: 0.4, qtdFaixa: 150, precoFaixa: 0.3 });
+      expect(l.unidadeQtd).toBe('un');
+    }
+    expect(ls[0]).toMatchObject({ sabor: 'sal', quantidade: 100 });
+    expect(ls[2]).toMatchObject({ sabor: 'leite', quantidade: 50 });
+    expect(ls[6].sabor).toBe('orégano');
+    expect(ls[7]).toMatchObject({ sabor: '', quantidade: 250 });
+    expect(ls[8].candidatos[0]).toMatchObject({ id: 'e4', preco: 4.5 });
+    expect(ls[8].quantidade).toBe(2);
+    const b = await obter(cookie, '/api/painel/orcamento/buscar?q=esfirra');
+    expect(b.candidatos[0].id).toBe('e4');
   });
 });

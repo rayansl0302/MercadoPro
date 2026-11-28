@@ -10,15 +10,17 @@ const ehKg = (u) => /^(kg|kgs|quilo|quilos)$/i.test(String(u ?? '').trim());
 const bonito = (t) => String(t).toLowerCase().replace(/(^|[\s(-])(\S)/g, (_, a, b) => a + b.toUpperCase()).replace(/\b(De|Do|Da|Com|Sem|Un)\b/g, (x) => x.toLowerCase());
 
 // quantidade na unidade do produto (kg ou unidade/bandeja/prato) e preço unitário aplicado (com faixa de desconto)
-function calcular(l) {
+// a faixa de desconto do pão caseiro vale para a SOMA de todos os pães caseiros do pedido (sal, milho, leite...)
+function calcular(l, totalCaseiro) {
   const c = l.candidatos[l.escolhido];
   if (!c) return null;
   const q = num(l.quantidade);
   const qProduto = ehKg(c.unidade) ? (l.unidadeQtd === 'g' ? q / 1000 : q) : q;
-  const base = c.qtdFaixa && qProduto >= c.qtdFaixa && c.precoFaixa != null ? c.precoFaixa : c.preco;
+  const base = c.qtdFaixa && totalCaseiro >= c.qtdFaixa && c.precoFaixa != null ? c.precoFaixa : c.preco;
   const preco = l.precoManual !== '' && l.precoManual != null ? num(l.precoManual) : base;
   return { c, qProduto, preco, total: arred(qProduto * preco) };
 }
+const nomeItem = (l, c) => (c.id === 'e1' && l.sabor ? `PÃO DE ${l.sabor.toUpperCase()}` : c.descricao);
 const fmtQtd = (n) => String(Math.round(n * 1000) / 1000).replace('.', ',');
 const rotuloUnidade = (c) => (ehKg(c.unidade) ? 'kg' : c.unidade === 'bandeja' ? 'bandeja(s)' : c.unidade === 'prato' ? 'prato(s)' : 'un');
 
@@ -51,9 +53,11 @@ export function Orcamento() {
     } catch (e) { setErro(e.message); }
   };
 
-  const calc = useMemo(() => (linhas ?? []).map(calcular), [linhas]);
+  const totalCaseiro = useMemo(() => (linhas ?? []).reduce((s, l) => (l.candidatos[l.escolhido]?.id === 'e1' ? s + num(l.quantidade) : s), 0), [linhas]);
+  const calc = useMemo(() => (linhas ?? []).map((l) => calcular(l, totalCaseiro)), [linhas, totalCaseiro]);
   const total = arred(calc.reduce((s, x) => s + (x ? x.total : 0), 0));
   const caseiros = calc.reduce((s, x) => s + (x && x.c.id === 'e1' ? x.total : 0), 0);
+  const faixa = totalCaseiro >= 150;
   const semProduto = (linhas ?? []).filter((_, i) => !calc[i]).length;
 
   const mensagem = useMemo(() => {
@@ -62,11 +66,12 @@ export function Orcamento() {
       const x = calc[i];
       if (!x) return null;
       const un = ehKg(x.c.unidade) ? (l.unidadeQtd === 'g' ? `${fmtQtd(num(l.quantidade))} g` : `${fmtQtd(x.qProduto)} kg`) : `${fmtQtd(x.qProduto)} ${rotuloUnidade(x.c)}`;
-      return `• ${bonito(x.c.descricao)}: ${un} × ${moeda(x.preco)} = ${moeda(x.total)}`;
+      return `• ${bonito(nomeItem(l, x.c))}: ${un} × ${moeda(x.preco)} = ${moeda(x.total)}`;
     }).filter(Boolean);
     if (!itens.length) return '';
-    return `*Orçamento*\n\n${itens.join('\n')}\n\n*Total: ${moeda(total)}*`;
-  }, [linhas, calc, total]);
+    const paes = totalCaseiro > 0 ? `\n\nTotal de pães: ${fmtQtd(totalCaseiro)}${faixa ? ' (R$ 0,30 cada)' : ''}` : '';
+    return `*Orçamento*\n\n${itens.join('\n')}${paes}\n\n*Total: ${moeda(total)}*`;
+  }, [linhas, calc, total, totalCaseiro, faixa]);
 
   const copiar = async () => {
     try { await navigator.clipboard.writeText(mensagem); setCopiado(true); setTimeout(() => setCopiado(false), 2000); } catch { setErro('Não consegui copiar sozinho: selecione o texto e copie.'); }
@@ -75,7 +80,7 @@ export function Orcamento() {
   return (
     <div className="space-y-4">
       <Secao titulo="Orçamento de entrega">
-        <p className="mb-2 text-xs text-slate-600">Cole a lista do cliente (um item por linha, com a quantidade antes ou depois do nome). Pães e lanches usam o preço de entrega; o resto usa o preço de venda do estoque.</p>
+        <p className="mb-2 text-xs text-slate-600">Cole a lista do cliente (um item por linha, com a quantidade antes ou depois do nome). Tudo vira pão ou lanche da tabela de entrega: o que não for um lanche conhecido (sal, milho, leite...) é sabor de pão caseiro, R$ 0,40 cada, e R$ 0,30 em todos quando a soma dos pães passa de 150.</p>
         <textarea className={`${entrada} h-40 font-mono`} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder={'Sal 100\nMilho 50\nLeite 50\n250 Paes'} />
         <div className="mt-2 flex items-center gap-3">
           <button type="button" disabled={ocupado || !texto.trim()} onClick={interpretar} className="rounded-lg bg-marca px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{ocupado ? 'Calculando…' : 'Calcular orçamento'}</button>
@@ -102,7 +107,7 @@ export function Orcamento() {
                       <label className="block">
                         <span className="text-xs text-slate-500">Produto{l.candidatos.length > 1 ? ` (${l.candidatos.length} opções)` : ''}</span>
                         <select className={entrada} value={l.escolhido} onChange={(e) => escolher(i, Number(e.target.value))}>
-                          {l.candidatos.map((c, k) => <option key={`${c.origem}${c.id}`} value={k}>{c.origem === 'entrega' ? '★ ' : ''}{bonito(c.descricao)} — {moeda(c.preco)}/{ehKg(c.unidade) ? 'kg' : c.unidade === 'un' || c.unidade === 'UN' ? 'un' : c.unidade}</option>)}
+                          {l.candidatos.map((c, k) => <option key={c.id} value={k}>{bonito(nomeItem(l, c))} — {moeda(c.id === 'e1' && faixa ? c.precoFaixa : c.preco)}/{ehKg(c.unidade) ? 'kg' : c.unidade}</option>)}
                         </select>
                       </label>
                       <label className="block">
@@ -131,7 +136,8 @@ export function Orcamento() {
               );
             })}
           </div>
-          {semProduto > 0 && <p className="mt-2 text-sm text-red-700">{semProduto} {semProduto === 1 ? 'linha sem produto' : 'linhas sem produto'}: procure pelo nome ou remova.</p>}
+          {semProduto > 0 && <p className="mt-2 text-sm text-red-700">{semProduto} {semProduto === 1 ? 'linha sem item' : 'linhas sem item'}: procure pelo nome ou remova.</p>}
+          {totalCaseiro > 0 && <p className="mt-2 text-sm text-slate-600">Pães caseiros no pedido: <b>{fmtQtd(totalCaseiro)}</b> · {faixa ? 'preço de R$ 0,30 em todos' : `faltam ${fmtQtd(150 - totalCaseiro)} para o preço de R$ 0,30`}.</p>}
           {caseiros > 0 && caseiros < 30 && <p className="mt-2 text-sm text-amber-700">Pedido mínimo de pães caseiros é R$ 30,00 (75 pães): este tem {moeda(caseiros)}.</p>}
         </Secao>
       )}
@@ -153,7 +159,7 @@ function BuscaManual({ onBuscar, sugestao }) {
   const [t, setT] = useState(sugestao ?? '');
   return (
     <div className="flex gap-2">
-      <input className={entrada} value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && onBuscar(t)} placeholder="Não achei: digite outro nome" />
+      <input className={entrada} value={t} onChange={(e) => setT(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && onBuscar(t)} placeholder="Digite o nome do lanche" />
       <button type="button" className="rounded border border-slate-300 px-3 text-sm" onClick={() => onBuscar(t)}>Buscar</button>
     </div>
   );
