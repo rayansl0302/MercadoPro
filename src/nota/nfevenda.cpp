@@ -869,7 +869,7 @@ void NFeVenda::pag()
     m_nfe->notafiscal->NFe->obj->infNFe->pag->detPag->obj->set_indPag(ConvNF::strToIndPag(indPagNf));
     m_nfe->notafiscal->NFe->obj->infNFe->pag->detPag->obj->set_tPag(ConvNF::strToTPag(tPagNf));
     m_nfe->notafiscal->NFe->obj->infNFe->pag->detPag->obj->set_vPag(vPagNf);
-    if(tPagNf == "03" || tPagNf == "04" || tPagNf == "17"){
+    if(tPagNf == "03" || tPagNf == "04" || tPagNf == "10" || tPagNf == "17"){
 
             //Grupo de Cartões //setado valores genericos sem procedencia
         m_nfe->notafiscal->NFe->obj->infNFe->pag->detPag->obj->card->set_tpIntegra(ConvNF::strToTpIntegra("2"));
@@ -1205,6 +1205,9 @@ void NFeVenda::setPagamentoValores(QString formaPag, float desconto,float recebi
     }else if(formaPag == "Pix"){
         indPagNf = "0";
         tPagNf = "17";
+    }else if(formaPag == "Ticket Alimentação"){
+        indPagNf = "0";
+        tPagNf = "10";   // vale alimentação
     }else if(formaPag == "Não Sei"){
         indPagNf = "0";
         tPagNf = "01";

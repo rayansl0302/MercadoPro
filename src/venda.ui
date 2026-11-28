@@ -907,6 +907,13 @@ QComboBox QAbstractItemView { font-size: 18px; }</string>
                <normaloff>:/QEstoqueLOja/appointment-soon-symbolic.svg</normaloff>:/QEstoqueLOja/appointment-soon-symbolic.svg</iconset>
              </property>
             </item>
+            <item>
+             <property name="text"><string>Ticket Alimentação</string></property>
+             <property name="icon">
+              <iconset resource="../Imagens/recursosImg.qrc">
+               <normaloff>:/QEstoqueLOja/view-financial-account-credit-card.svg</normaloff>:/QEstoqueLOja/view-financial-account-credit-card.svg</iconset>
+             </property>
+            </item>
            </widget>
           </item>
           <item>

@@ -18,6 +18,10 @@ public:
         Nenhuma
     };
 
+    // Ticket Alimentação: +5% sobre o valor (além da taxa da maquininha, que já está embutida no preço do produto)
+    static constexpr double kAcrescimoTicketAlimentacao = 5.0;
+    static inline const QString kFormaTicketAlimentacao = QStringLiteral("Ticket Alimentação");
+
     explicit VendasUtil(QObject *parent = nullptr);
 
 signals:

@@ -528,6 +528,9 @@ void NfeACBR::setPagamentoValores(QString formaPag, float desconto,float recebid
     }else if(formaPag == "Pix"){
         indPagNf = "0";
         tPagNf = "17";
+    }else if(formaPag == "Ticket Alimentação"){
+        indPagNf = "0";
+        tPagNf = "10";   // vale alimentação
     }else if(formaPag == "Não Sei"){
         indPagNf = "0";
         tPagNf = "01";
@@ -983,7 +986,7 @@ void NfeACBR::pag()
     ini << "CNPJPag=\n";
     ini << "UFPag=\n";
 
-    if (tPagNf == "03" || tPagNf == "04" || tPagNf == "17") {
+    if (tPagNf == "03" || tPagNf == "04" || tPagNf == "10" || tPagNf == "17") {
         ini << "tpIntegra=2\n";
         ini << "tBand=99\n";
         ini << "cAut=000000\n";

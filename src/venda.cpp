@@ -683,7 +683,11 @@ void venda::configurarPaginaNF()
 // O parâmetro fica só por compatibilidade; a taxa é gravada como custo da loja.
 float venda::obterValorFinal(QString /*taxa*/, QString desconto)
 {
-    return portugues.toFloat(Total()) - portugues.toFloat(desconto);
+    const float base = portugues.toFloat(Total()) - portugues.toFloat(desconto);
+    // Ticket Alimentação: +5% só no momento do pagamento (a taxa da maquininha já está no preço do produto)
+    if (ui->CBox_FormaPagamento->currentText() == VendasUtil::kFormaTicketAlimentacao)
+        return qRound64(base * (1.0 + VendasUtil::kAcrescimoTicketAlimentacao / 100.0) * 100.0) / 100.0f;
+    return base;
 }
 
 void venda::mostrarTaxaMaquina(const QString &forma, double taxaPadrao)
@@ -867,6 +871,15 @@ void venda::on_CBox_FormaPagamento_activated(int index)
         ui->Lbl_TotalTaxa->setText(portugues.toString(obterValorFinal("0", "0"), 'f', 2));
         ui->Lbl_Total->setText(ui->Lbl_TotalTaxa->text());
         break;
+    case 6: // ticket alimentação: +5% sobre o valor
+        ui->frame_Recebido->hide(); ui->frame_Troco->hide();
+        ui->frame_Taxa->hide();
+        ui->Ledit_Desconto->setText("0");
+        ui->Ledit_Taxa->setText("0");
+        ui->Lbl_TotalTaxa->setText(portugues.toString(obterValorFinal("0", "0"), 'f', 2));
+        ui->Lbl_Total->setText(ui->Lbl_TotalTaxa->text());
+        ui->Ledit_Recebido->setText(ui->Lbl_TotalTaxa->text());
+        break;
     default:
         ui->frame_Recebido->hide(); ui->frame_Troco->hide();
         ui->frame_Taxa->hide();
@@ -998,7 +1011,8 @@ void venda::terminarPagamento()
     newVenda.idCliente      = idClienteAtual;
     // o cliente paga o preço de gôndola: a taxa do cartão não é somada ao valor, é custo da loja
     const bool cartao = (forma == "Crédito" || forma == "Débito");
-    newVenda.taxa           = 0;
+    // ticket alimentação: o acréscimo de 5% fica gravado em `taxa` (a devolução e a NFC-e já tratam esse campo)
+    newVenda.taxa           = (forma == VendasUtil::kFormaTicketAlimentacao) ? VendasUtil::kAcrescimoTicketAlimentacao : 0;
     newVenda.taxaMaquina    = cartao ? portugues.toDouble(taxa) : 0;
     newVenda.idMaquina      = cartao ? seletorMaquina->idMaquina() : 0;
     newVenda.total          = portugues.toDouble(Total());
