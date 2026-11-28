@@ -24,6 +24,16 @@ const nomeItem = (l, c) => (c.id === 'e1' && l.sabor ? `PÃO DE ${l.sabor.toUppe
 const fmtQtd = (n) => String(Math.round(n * 1000) / 1000).replace('.', ',');
 const rotuloUnidade = (c) => (ehKg(c.unidade) ? 'kg' : c.unidade === 'bandeja' ? 'bandeja(s)' : c.unidade === 'prato' ? 'prato(s)' : 'un');
 
+// frase natural para o cliente: "100 pães de sal", "2 pratos de mini esfirra", "3 kg de pão de hot dog"
+function descreverItem(l, x) {
+  const q = x.qProduto;
+  const base = String(x.c.descricao).split(' - ')[0].replace(/ \(kg\)/i, '').toLowerCase();
+  if (x.c.id === 'e1') return `${fmtQtd(q)} ${q === 1 ? 'pão' : 'pães'} ${l.sabor ? `de ${l.sabor}` : 'caseiros'}`;
+  if (ehKg(x.c.unidade)) return `${l.unidadeQtd === 'g' ? `${fmtQtd(num(l.quantidade))} g` : `${fmtQtd(q)} kg`} de ${base}`;
+  const un = x.c.unidade === 'prato' ? (q === 1 ? 'prato' : 'pratos') : x.c.unidade === 'bandeja' ? (q === 1 ? 'bandeja' : 'bandejas') : '';
+  return `${fmtQtd(q)} ${un ? `${un} de ` : ''}${base}`;
+}
+
 export function Orcamento() {
   const [texto, setTexto] = useState('');
   const [linhas, setLinhas] = useState(null);
@@ -65,12 +75,12 @@ export function Orcamento() {
     const itens = linhas.map((l, i) => {
       const x = calc[i];
       if (!x) return null;
-      const un = ehKg(x.c.unidade) ? (l.unidadeQtd === 'g' ? `${fmtQtd(num(l.quantidade))} g` : `${fmtQtd(x.qProduto)} kg`) : `${fmtQtd(x.qProduto)} ${rotuloUnidade(x.c)}`;
-      return `• ${bonito(nomeItem(l, x.c))}: ${un} × ${moeda(x.preco)} = ${moeda(x.total)}`;
+      return `• ${descreverItem(l, x)} – ${moeda(x.total)}`;
     }).filter(Boolean);
     if (!itens.length) return '';
-    const paes = totalCaseiro > 0 ? `\n\nTotal de pães: ${fmtQtd(totalCaseiro)}${faixa ? ' (R$ 0,30 cada)' : ''}` : '';
-    return `*Orçamento*\n\n${itens.join('\n')}${paes}\n\n*Total: ${moeda(total)}*`;
+    const nota = totalCaseiro > 0 && faixa ? `\n\nComo o pedido tem mais de 150 pães, cada pão fica por ${moeda(0.3)}.` : '';
+    const paes = totalCaseiro > 0 ? ` (${fmtQtd(totalCaseiro)} ${totalCaseiro === 1 ? 'pão' : 'pães'})` : '';
+    return `Olá! Segue o orçamento do seu pedido para entrega:\n\n${itens.join('\n')}${nota}\n\n*Total: ${moeda(total)}*${paes}\n\nQualquer dúvida é só me chamar! 😊`;
   }, [linhas, calc, total, totalCaseiro, faixa]);
 
   const copiar = async () => {
