@@ -1,3 +1,4 @@
+import Validade from './validade.jsx';
 import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
@@ -153,6 +154,7 @@ function App() {
 
 // /balanca é aberta (sem login): não passa pelo painel autenticado
 const ehBalanca = () => window.location.pathname.replace(/[/]+$/, '') === '/balanca';
+const ehValidade = () => window.location.pathname.replace(/[/]+$/, '') === '/validade';
 function BalancaAberta() {
   return (
     <div className="mx-auto max-w-xl p-4">
@@ -162,4 +164,4 @@ function BalancaAberta() {
   );
 }
 
-createRoot(document.getElementById('raiz')).render(ehBalanca() ? <BalancaAberta /> : <App />);
+createRoot(document.getElementById('raiz')).render(ehBalanca() ? <BalancaAberta /> : ehValidade() ? <Validade /> : <App />);
