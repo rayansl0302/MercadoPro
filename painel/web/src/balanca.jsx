@@ -8,7 +8,7 @@ import QRCode from 'qrcode';
 import { ALTURAS, desenharEtiqueta, desenharEtiquetaQr } from './etiqueta.js';
 import { Secao } from './ui.jsx';
 
-const lerAltura = () => { try { return Number(localStorage.getItem('mp_etiqueta_altura')) || 240; } catch { return 240; } };
+export const lerAltura = () => { try { return Number(localStorage.getItem('mp_etiqueta_altura')) || 240; } catch { return 240; } };
 
 // A biblioteca da impressora só é baixada nesta tela. Fica pré-carregada para o clique em "Imprimir" ainda valer
 // como gesto do usuário na hora de abrir o seletor de Bluetooth.
@@ -16,7 +16,7 @@ let carregandoLib = null;
 // a biblioteca é CommonJS: conforme o empacotador os nomes vêm no módulo ou em `default`
 const carregarLib = () => { carregandoLib ??= import('@mmote/niimbluelib').then((m) => (m.NiimbotBluetoothClient ? m : m.default)); return carregandoLib; };
 
-function useImpressora() {
+export function useImpressora() {
   const clienteRef = useRef(null);
   const viaRef = useRef('bluetooth');
   const [estado, setEstado] = useState({ status: 'desconectada', nome: '', modelo: '' });

@@ -107,3 +107,40 @@ export function desenharEtiquetaQr(modulos, tamanhoModulos, alturaPx = 240, canv
   for (const linha of quebrarTexto(ctx, 'Aponte a câmera do celular', largura, 3)) { ctx.fillText(linha, xTexto, y); y += 24; }
   return canvas;
 }
+
+// Etiqueta de validade dos pães (mesma largura da balança): nome, quantidade, validade e código de barras.
+// dados: { nome, quantidade, validade ('dd/mm/aaaa'), codigo (só números, Code 128) }
+export function desenharEtiquetaValidade(dados, alturaPx = 240, canvas = document.createElement('canvas')) {
+  canvas.width = LARGURA_PX;
+  canvas.height = alturaPx;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, LARGURA_PX, alturaPx);
+  ctx.fillStyle = '#000';
+  ctx.textBaseline = 'top';
+  const margem = 10;
+  const util = LARGURA_PX - 2 * margem;
+
+  const barras = document.createElement('canvas');
+  JsBarcode(barras, dados.codigo, { format: 'CODE128', width: 2, height: 50, displayValue: true, fontSize: 18, textMargin: 2, margin: 0, background: '#ffffff', lineColor: '#000000', font: 'Arial' });
+  const escala = Math.min(1, util / barras.width);
+  const bw = Math.round(barras.width * escala);
+  const bh = Math.round(barras.height * escala);
+  const yBarras = alturaPx - bh - 8;
+
+  let y = 8;
+  ctx.font = `bold 26px ${FONTE}`;
+  for (const linha of quebrarTexto(ctx, String(dados.nome).toUpperCase(), util, 2)) { ctx.fillText(linha, margem, y); y += 29; }
+  y += 2;
+  ctx.font = `22px ${FONTE}`;
+  ctx.fillText(`Quantidade: ${dados.quantidade} un`, margem, y);
+  y += 28;
+  const livre = yBarras - y;
+  const tamanho = Math.max(24, Math.min(40, livre - 6));
+  ctx.font = `bold ${tamanho}px ${FONTE}`;
+  ctx.fillText(`Val.: ${dados.validade}`, margem, y + Math.max(0, (livre - tamanho) / 2) - 2);
+
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(barras, Math.round((LARGURA_PX - bw) / 2), yBarras, bw, bh);
+  return canvas;
+}
