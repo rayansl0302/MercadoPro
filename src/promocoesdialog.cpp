@@ -1,4 +1,5 @@
 #include "promocoesdialog.h"
+#include "promocaovolumedialog.h"
 
 #include "dto/Produto_dto.h"
 #include "services/Produto_service.h"
@@ -214,9 +215,11 @@ PromocoesDialog::PromocoesDialog(QWidget *parent)
     auto *bAdd = new QPushButton(QStringLiteral("Adicionar produto em promoção..."), this);
     auto *bAlt = new QPushButton(QStringLiteral("Alterar preço ou data"), this);
     auto *bEnc = new QPushButton(QStringLiteral("Encerrar promoção"), this);
+    auto *bVol = new QPushButton(QStringLiteral("Promoção por volume (3 por R$ 15)..."), this);
     linha1->addWidget(bAdd);
     linha1->addWidget(bAlt);
     linha1->addWidget(bEnc);
+    linha1->addWidget(bVol);
     linha1->addStretch();
     lay->addLayout(linha1);
 
@@ -242,6 +245,7 @@ PromocoesDialog::PromocoesDialog(QWidget *parent)
     connect(bAdd, &QPushButton::clicked, this, &PromocoesDialog::adicionar);
     connect(bAlt, &QPushButton::clicked, this, &PromocoesDialog::alterar);
     connect(bEnc, &QPushButton::clicked, this, &PromocoesDialog::encerrar);
+    connect(bVol, &QPushButton::clicked, this, [this]() { PromocaoVolumeDialog(this).exec(); });
     connect(bEtq, &QPushButton::clicked, this, &PromocoesDialog::etiquetas);
     connect(bPost, &QPushButton::clicked, this, &PromocoesDialog::posts);
     connect(bLeg, &QPushButton::clicked, this, &PromocoesDialog::copiarLegenda);

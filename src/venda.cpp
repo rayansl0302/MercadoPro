@@ -47,6 +47,7 @@
 #include "services/sessao_service.h"
 #include "services/precotaxa_service.h"
 #include "services/promocaovenda_service.h"
+#include "services/promocaovolume_service.h"
 #include <QCheckBox>
 
 namespace {
@@ -300,7 +301,7 @@ venda::venda(QWidget *parent) :
         QAbstractItemView::DoubleClicked | QAbstractItemView::SelectedClicked);
 
     connect(modeloSelecionados, &QStandardItemModel::itemChanged, this, [=]() {
-        ui->Lbl_Total->setText(Total());
+        ui->Lbl_Total->setText(TotalComVolume());
         atualizarTotalProduto();
     });
 
@@ -530,7 +531,7 @@ void venda::avancarParaPagamento()
         QMessageBox::warning(this, "Carrinho", "Adicione pelo menos um produto ao carrinho.");
         return;
     }
-    ui->Lbl_ResumoTotalCliente->setText("R$ " + Total());
+    ui->Lbl_ResumoTotalCliente->setText("R$ " + TotalComVolume());
     ui->Lbl_ResumoItens->setText(QString::number(modeloSelecionados->rowCount()) + " itens");
 
     // o cliente padrão já vem preenchido: só passa pela página de cliente se ele não servir
@@ -611,17 +612,17 @@ void venda::configurarPaginaPagamento()
 
     CLIENTE = cliServ.getClienteByID(idClienteAtual);
 
-    ui->Lbl_ResumoTotal->setText(Total());
+    ui->Lbl_ResumoTotal->setText(TotalComVolume());
     ui->Lbl_ResumoCliente->setText(nome);
     ui->Lbl_ResumoData->setText(data);
 
     // defaults
-    ui->Ledit_Recebido->setText(Total());
+    ui->Ledit_Recebido->setText(TotalComVolume());
     ui->Lbl_Troco->setText("0");
     ui->Ledit_Desconto->setText("0");
     ui->Ledit_Taxa->setText("0");
-    ui->Lbl_TotalTaxa->setText(Total());
-    ui->Lbl_Total->setText(Total());
+    ui->Lbl_TotalTaxa->setText(TotalComVolume());
+    ui->Lbl_Total->setText(TotalComVolume());
     recarregarPromocoesVenda();
 
     if (temRascunhoPendente) {
@@ -681,9 +682,48 @@ void venda::configurarPaginaNF()
 
 // A taxa do cartão NÃO entra no valor: o cliente paga o preço de gôndola (total - desconto).
 // O parâmetro fica só por compatibilidade; a taxa é gravada como custo da loja.
+// Desconto da promoção por volume: por produto, a cada grupo fechado de N unidades o cliente paga o preço do combo.
+// Usa o menor preço unitário do produto no carrinho (o operador pode ter editado o preço de uma linha).
+double venda::descontoVolume()
+{
+    const auto combos = PromocaoVolume_service().mapa();
+    if (combos.isEmpty())
+        return 0;
+    QMap<qlonglong, double> quantidades;
+    QMap<qlonglong, double> precos;
+    for (int row = 0; row < modeloSelecionados->rowCount(); ++row) {
+        const qlonglong id = modeloSelecionados->data(modeloSelecionados->index(row, 0)).toString().toLongLong();
+        if (!combos.contains(id))
+            continue;
+        quantidades[id] += portugues.toDouble(modeloSelecionados->data(modeloSelecionados->index(row, 1)).toString());
+        const double preco = portugues.toDouble(modeloSelecionados->data(modeloSelecionados->index(row, 3)).toString());
+        if (!precos.contains(id) || preco < precos.value(id))
+            precos[id] = preco;
+    }
+    double total = 0;
+    for (auto it = quantidades.constBegin(); it != quantidades.constEnd(); ++it) {
+        const PromocaoVolumeDTO &c = combos.value(it.key());
+        total += PromocaoVolume_service::desconto(it.value(), precos.value(it.key()), c.quantidade, c.precoCombo);
+    }
+    return total;
+}
+
+QString venda::TotalComVolume()
+{
+    const double desconto = descontoVolume();
+    if (!lblVolume) {
+        lblVolume = new QLabel(this);
+        lblVolume->setStyleSheet(QStringLiteral("color: #166534; font-weight: 700;"));
+        ui->hl_desconto->insertWidget(2, lblVolume, 0, Qt::AlignBottom);
+    }
+    lblVolume->setVisible(desconto > 0.004);
+    lblVolume->setText(QStringLiteral("Promoção por volume: −R$ %1").arg(portugues.toString(desconto, 'f', 2)));
+    return portugues.toString(portugues.toDouble(Total()) - desconto, 'f', 2);
+}
+
 float venda::obterValorFinal(QString /*taxa*/, QString desconto)
 {
-    const float base = portugues.toFloat(Total()) - portugues.toFloat(desconto);
+    const float base = portugues.toFloat(Total()) - portugues.toFloat(desconto) - float(descontoVolume());
     // Ticket Alimentação: +5% só no momento do pagamento (a taxa da maquininha já está no preço do produto)
     if (ui->CBox_FormaPagamento->currentText() == VendasUtil::kFormaTicketAlimentacao)
         return qRound64(base * (1.0 + VendasUtil::kAcrescimoTicketAlimentacao / 100.0) * 100.0) / 100.0f;
@@ -848,12 +888,12 @@ void venda::on_CBox_FormaPagamento_activated(int index)
         ui->Ledit_Recebido->show(); ui->Lbl_Troco->show();
         ui->frame_Recebido->show(); ui->frame_Troco->show();
         ui->frame_Taxa->hide();
-        ui->Ledit_Recebido->setText(Total());
+        ui->Ledit_Recebido->setText(TotalComVolume());
         ui->Lbl_Troco->setText("0");
         ui->Ledit_Desconto->setText("0");
         ui->Ledit_Taxa->setText("0");
-        ui->Lbl_TotalTaxa->setText(Total());
-        ui->Lbl_Total->setText(Total());
+        ui->Lbl_TotalTaxa->setText(TotalComVolume());
+        ui->Lbl_Total->setText(TotalComVolume());
         break;
     case 2: // crédito
         ui->frame_Recebido->hide(); ui->frame_Troco->hide();
@@ -885,8 +925,8 @@ void venda::on_CBox_FormaPagamento_activated(int index)
         ui->frame_Taxa->hide();
         ui->Ledit_Desconto->setText("0");
         ui->Ledit_Taxa->setText("0");
-        ui->Lbl_TotalTaxa->setText(Total());
-        ui->Lbl_Total->setText(Total());
+        ui->Lbl_TotalTaxa->setText(TotalComVolume());
+        ui->Lbl_Total->setText(TotalComVolume());
         break;
     }
     // trocar a forma de pagamento zera o desconto acima; a promoção marcada continua valendo
@@ -1004,7 +1044,8 @@ void venda::terminarPagamento()
     VendasDTO newVenda;
     newVenda.clienteNome    = CLIENTE.nome;
     newVenda.dataHora       = dataIngles.toString("yyyy-MM-dd hh:mm:ss");
-    newVenda.desconto       = portugues.toDouble(desconto);
+    // desconto manual/promoção de venda + promoção por volume (ex.: 3 por R$ 15)
+    newVenda.desconto       = portugues.toDouble(desconto) + descontoVolume();
     newVenda.promocaoVenda  = promocaoVendaMarcada();
     newVenda.formaPagamento = forma;
     newVenda.estaPago       = (forma != "Prazo");
@@ -1277,7 +1318,7 @@ void venda::reiniciarVenda(bool manterRascunho)
         ui->CBox_ModeloEmit->setCurrentIndex(0);
         ui->RadioBtn_EmitNfApenas->setChecked(true);
     }
-    ui->Lbl_Total->setText(Total());
+    ui->Lbl_Total->setText(TotalComVolume());
 
     // recarrega o catálogo (estoque atualizado) e volta para a busca
     ui->Ledit_Pesquisa->clear();
@@ -1425,7 +1466,7 @@ void venda::verificarRascunho()
     rascunhoPendente    = rascunho;
     temRascunhoPendente = true;
 
-    ui->Lbl_Total->setText(Total());
+    ui->Lbl_Total->setText(TotalComVolume());
 }
 
 qlonglong venda::validarCliente(bool mostrarMensagens)
@@ -1508,7 +1549,7 @@ int venda::adicionarAoCarrinho(qlonglong id, const QString &descricao, double pr
         row = inserirLinhaCarrinho(modeloSelecionados->rowCount(), id, descricao, preco, quantidade);
     }
 
-    ui->Lbl_Total->setText(Total());
+    ui->Lbl_Total->setText(TotalComVolume());
     destacarItem(row);
     ui->Ledit_Pesquisa->clear();
     ui->Ledit_Pesquisa->setFocus();
@@ -1535,7 +1576,7 @@ void venda::alterarQuantidade(int row, int delta)
         return;
     }
     modeloSelecionados->item(row, 1)->setText(formatarQuantidade(portugues, nova));
-    ui->Lbl_Total->setText(Total());
+    ui->Lbl_Total->setText(TotalComVolume());
     destacarItem(row);
 }
 
@@ -1552,7 +1593,7 @@ void venda::removerItem(int row)
     temRemovido = true;
 
     modeloSelecionados->removeRow(row);
-    ui->Lbl_Total->setText(Total());
+    ui->Lbl_Total->setText(TotalComVolume());
     if (modeloSelecionados->rowCount() > 0)
         destacarItem(qMin(row, modeloSelecionados->rowCount() - 1));
 
@@ -1573,7 +1614,7 @@ void venda::desfazerRemocao()
     const int row = inserirLinhaCarrinho(ultimoRemovido.linha, ultimoRemovido.id,
                                          ultimoRemovido.descricao, ultimoRemovido.preco,
                                          ultimoRemovido.quantidade);
-    ui->Lbl_Total->setText(Total());
+    ui->Lbl_Total->setText(TotalComVolume());
     destacarItem(row);
 }
 

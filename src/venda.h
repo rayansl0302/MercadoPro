@@ -138,6 +138,10 @@ private:
     void configurarPaginaPagamento();
     void configurarPaginaNF();
     float obterValorFinal(QString taxa, QString desconto);
+    // promoção por volume (ex.: 3 por R$ 15): desconto dos grupos fechados no carrinho e o total já com ele
+    double descontoVolume();
+    QString TotalComVolume();
+    QLabel *lblVolume = nullptr;
     void descontoTaxa();
     void terminarPagamento();
     void mostrarToast(const QString &texto);

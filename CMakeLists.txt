@@ -101,6 +101,7 @@ set(QESTOQUE_SOURCES
     src/services/pagamentodividido_service.h src/services/pagamentodividido_service.cpp
     src/services/promocao_service.h src/services/promocao_service.cpp
     src/services/promocaovenda_service.h src/services/promocaovenda_service.cpp
+        src/services/promocaovolume_service.h src/services/promocaovolume_service.cpp
     src/services/descontocpf_service.h src/services/descontocpf_service.cpp
     src/repository/promocao_repository.h src/repository/promocao_repository.cpp
     src/dto/Promocao_dto.h
@@ -421,10 +422,12 @@ if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
         src/historicocaixas.h src/historicocaixas.cpp src/historicocaixas.ui
         src/sangriasdialog.h src/sangriasdialog.cpp
         src/promocoesdialog.h src/promocoesdialog.cpp
+        src/promocaovolumedialog.h src/promocaovolumedialog.cpp
         src/dividirpagamentodialog.h src/dividirpagamentodialog.cpp
         src/services/pagamentodividido_service.h src/services/pagamentodividido_service.cpp
         src/services/promocao_service.h src/services/promocao_service.cpp
         src/services/promocaovenda_service.h src/services/promocaovenda_service.cpp
+        src/services/promocaovolume_service.h src/services/promocaovolume_service.cpp
         src/services/descontocpf_service.h src/services/descontocpf_service.cpp
         src/descontocpfdialog.h src/descontocpfdialog.cpp
         src/promocoesvendadialog.h src/promocoesvendadialog.cpp

@@ -2506,6 +2506,39 @@ SchemaMigration_service::Resultado SchemaMigration_service::update() {
             break;
         }
 
+        case 33:
+        {
+            // versao 34: promoção por volume (ex.: 1 por R$ 6, 3 por R$ 15). Fica no próprio produto:
+            // vol_qtd = unidades do grupo e vol_preco = preço do grupo (preço de gôndola). 0 = sem promoção.
+            if (!db.transaction()) {
+                qDebug() << "Error: unable to start transaction";
+                return {false, SchemaErro::ErroMigracao, "Erro ao iniciar migracao 34", dbSchemaVersion};
+            }
+            const QStringList comandos34 = {
+                "ALTER TABLE produtos ADD COLUMN vol_qtd INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE produtos ADD COLUMN vol_preco NUMERIC(10,2) NOT NULL DEFAULT 0"
+            };
+            for (const QString &sql : comandos34) {
+                QSqlQuery query(db);
+                if (!query.exec(sql)) {
+                    qDebug() << "Erro migracao 34:" << query.lastError().text() << "SQL:" << sql;
+                    db.rollback();
+                    return {false, SchemaErro::ErroMigracao, "Erro na migracao 34 (promocao por volume)", dbSchemaVersion};
+                }
+            }
+            if (!setSchemaVersion(34)) {
+                db.rollback();
+                return {false, SchemaErro::ErroMigracao, "Erro ao gravar versao 34", dbSchemaVersion};
+            }
+            if (!db.commit()) {
+                db.rollback();
+                return {false, SchemaErro::ErroMigracao, "Erro ao confirmar migracao 34", dbSchemaVersion};
+            }
+            dbSchemaVersion = 34;
+            qDebug() << "Migracao para versao 34 concluida.";
+            break;
+        }
+
         }
     }
     qDebug() << "ultima versao schema " <<  dbSchemaLastVersion;

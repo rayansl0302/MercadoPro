@@ -19,6 +19,7 @@
 #include "services/test_empresa_contas.h"
 #include "services/test_contasreceber_service.h"
 #include "services/test_numeracaonf.h"
+#include "services/test_promocaovolume.h"
 #include "services/test_nuvem.h"
 #include "services/test_entrega.h"
 #include "services/test_lanches.h"
@@ -71,6 +72,7 @@ int main(int argc, char *argv[])
     rodar(new TestEmpresaContas);
     rodar(new TestContasReceber);
     rodar(new TestNumeracaoNF);
+    rodar(new TestPromocaoVolume);
     rodar(new TestNuvem);
     rodar(new TestEntrega);
     rodar(new TestLanches);
