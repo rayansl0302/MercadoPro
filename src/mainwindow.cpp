@@ -452,6 +452,7 @@ void MainWindow::on_Btn_Alterar_clicked()
     produto.semControleEstoque = doBanco.semControleEstoque;
     produto.usoLoja = doBanco.usoLoja;
     produto.balanca = doBanco.balanca;
+    produto.revenda = doBanco.revenda;
 
     // criar janela
     AlterarProduto *alterar = new AlterarProduto;

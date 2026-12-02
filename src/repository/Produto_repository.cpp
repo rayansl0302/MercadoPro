@@ -47,11 +47,11 @@ bool Produto_Repository::inserir(const ProdutoDTO &p, QString &erroSQL)
     query.prepare(
         "INSERT INTO produtos "
         "(quantidade, descricao, preco, codigo_barras, nf, un_comercial, "
-        "preco_fornecedor, porcent_lucro, ncm, cest, aliquota_imposto, csosn, pis, sem_controle_estoque, uso_loja, balanca, "
+        "preco_fornecedor, porcent_lucro, ncm, cest, aliquota_imposto, csosn, pis, sem_controle_estoque, uso_loja, balanca, revenda, "
         "adicionado_em, atualizado_em) "
         "VALUES "
         "(:quantidade, :descricao, :preco, :codigo_barras, :nf, :un_comercial, "
-        ":preco_fornecedor, :porcent_lucro, :ncm, :cest, :aliquota_imposto, :csosn, :pis, :sem_controle_estoque, :uso_loja, :balanca, "
+        ":preco_fornecedor, :porcent_lucro, :ncm, :cest, :aliquota_imposto, :csosn, :pis, :sem_controle_estoque, :uso_loja, :balanca, :revenda, "
         ":adicionadoem, :atualizadoem)"
         );
 
@@ -71,6 +71,7 @@ bool Produto_Repository::inserir(const ProdutoDTO &p, QString &erroSQL)
     query.bindValue(":sem_controle_estoque", p.semControleEstoque);
     query.bindValue(":uso_loja", p.usoLoja);
     query.bindValue(":balanca", p.balanca);
+    query.bindValue(":revenda", p.revenda);
     query.bindValue(":adicionadoem", dataAgora);
     query.bindValue(":atualizadoem", dataAgora);
 
@@ -247,6 +248,7 @@ bool Produto_Repository::alterar(
             sem_controle_estoque = :semcontrole,
             uso_loja = :usoloja,
             balanca = :balanca,
+            revenda = :revenda,
             atualizado_em = :atualizadoem
         WHERE id = :id
     )");
@@ -268,6 +270,7 @@ bool Produto_Repository::alterar(
     query.bindValue(":semcontrole", p.semControleEstoque);
     query.bindValue(":usoloja", p.usoLoja);
     query.bindValue(":balanca", p.balanca);
+    query.bindValue(":revenda", p.revenda);
     query.bindValue(":atualizadoem", dataAgora);
 
 
@@ -349,7 +352,7 @@ ProdutoDTO Produto_Repository::getProduto(qlonglong id){
 
     QSqlQuery query(db);
     query.prepare("SELECT quantidade, descricao, preco, codigo_barras, nf, un_comercial, "
-                  "preco_fornecedor, porcent_lucro, ncm, cest, aliquota_imposto, csosn, pis, local, sem_controle_estoque, uso_loja, balanca, "
+                  "preco_fornecedor, porcent_lucro, ncm, cest, aliquota_imposto, csosn, pis, local, sem_controle_estoque, uso_loja, balanca, revenda, "
                   "adicionado_em, atualizado_em "
                   "FROM produtos WHERE id = :id");
     query.bindValue(":id", id);
@@ -369,6 +372,7 @@ ProdutoDTO Produto_Repository::getProduto(qlonglong id){
         prod.semControleEstoque = query.value("sem_controle_estoque").toBool();
         prod.usoLoja = query.value("uso_loja").toBool();
         prod.balanca = query.value("balanca").toBool();
+        prod.revenda = query.value("revenda").toBool();
         prod.percentLucro = query.value("porcent_lucro").toDouble();
         prod.pis = query.value("pis").toString();
         prod.preco = query.value("preco").toDouble();
@@ -464,6 +468,7 @@ ProdutoDTO Produto_Repository::getProdutoPeloCodBarras(const QString &codigo){
         prod.semControleEstoque = query.value("sem_controle_estoque").toBool();
         prod.usoLoja = query.value("uso_loja").toBool();
         prod.balanca = query.value("balanca").toBool();
+        prod.revenda = query.value("revenda").toBool();
         prod.uCom = query.value("un_comercial").toString();
         prod.precoFornecedor = query.value("preco_fornecedor").toDouble();
         prod.percentLucro = query.value("porcent_lucro").toDouble();

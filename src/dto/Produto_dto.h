@@ -16,6 +16,8 @@ struct ProdutoDTO {
     bool usoLoja = false;
     // produto de balança (vendido por peso): entra na lista impressa para o balcão (Exportar > Produtos de balança)
     bool balanca = false;
+    // produto de revenda: só os marcados saem na lista de revenda do painel online (aba Revenda)
+    bool revenda = false;
     QString uCom;
     double precoFornecedor;
     double percentLucro;

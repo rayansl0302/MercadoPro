@@ -45,15 +45,19 @@ InserirProduto::InserirProduto(QWidget *parent)
     // produto de balança (vendido por peso): entra no PDF para o balcão
     chBalanca = new QCheckBox(QStringLiteral("Produto de balança (vendido por peso)"), this);
     chBalanca->setToolTip(QStringLiteral("Marcado: o produto sai na lista impressa para o balcão (menu Exportar > Produtos de balança)."));
+    chRevenda = new QCheckBox(QStringLiteral("Produto de revenda"), this);
+    chRevenda->setToolTip(QStringLiteral("Marcado: o produto entra na lista de revenda do painel online (aba Revenda)."));
     // aba "Principal": antes do espaçador final do layout
     if (auto *lay = qobject_cast<QBoxLayout *>(ui->tabWidget->widget(0)->layout())) {
         lay->insertWidget(qMax(0, lay->count() - 1), chSemEstoque);
         lay->insertWidget(qMax(0, lay->count() - 1), chUsoLoja);
         lay->insertWidget(qMax(0, lay->count() - 1), chBalanca);
+        lay->insertWidget(qMax(0, lay->count() - 1), chRevenda);
     } else {
         chSemEstoque->hide();
         chUsoLoja->hide();
         chBalanca->hide();
+        chRevenda->hide();
     }
     // preço de venda com a taxa da maquininha mais cara (o cadastro guarda o preço base)
     lblPrecoComTaxa = new QLabel(this);
@@ -132,6 +136,8 @@ void InserirProduto::preencherCamposProduto(const ProdutoDTO &prod)
         chUsoLoja->setChecked(prod.usoLoja);
     if (chBalanca)
         chBalanca->setChecked(prod.balanca);
+    if (chRevenda)
+        chRevenda->setChecked(prod.revenda);
     ui->Ledit_PrecoFornecedor->setText(prod.precoFornecedor > 0 ? portugues.toString(prod.precoFornecedor, 'f', 2) : "");
     ui->Ledit_PercentualLucro->setText(portugues.toString(prod.percentLucro));
     ui->Ledit_NCM->setText(prod.ncm);
@@ -185,6 +191,7 @@ void InserirProduto::on_Btn_Enviar_clicked()
     p.semControleEstoque = chSemEstoque && chSemEstoque->isChecked();
     p.usoLoja = chUsoLoja && chUsoLoja->isChecked();
     p.balanca = chBalanca && chBalanca->isChecked();
+    p.revenda = chRevenda && chRevenda->isChecked();
     p.uCom = ui->CBox_UCom->currentText();
     p.precoFornecedor = portugues.toDouble(ui->Ledit_PrecoFornecedor->text());
     p.percentLucro = portugues.toDouble(ui->Ledit_PercentualLucro->text());

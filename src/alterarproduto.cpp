@@ -35,6 +35,8 @@ AlterarProduto::AlterarProduto(QWidget *parent) :
     // produto de balança (vendido por peso): entra no PDF para o balcão
     chBalanca = new QCheckBox(QStringLiteral("Produto de balança (vendido por peso)"), ui->groupBox->parentWidget());
     chBalanca->setToolTip(QStringLiteral("Marcado: o produto sai na lista impressa para o balcão (menu Exportar > Produtos de balança)."));
+    chRevenda = new QCheckBox(QStringLiteral("Produto de revenda"), ui->groupBox->parentWidget());
+    chRevenda->setToolTip(QStringLiteral("Marcado: o produto entra na lista de revenda do painel online (aba Revenda)."));
     // dar saída de estoque para uso próprio (consumo, limpeza, quebra...) sem sair do cadastro
     btnSaidaUsoProprio = new QPushButton(QStringLiteral("Saída para uso próprio..."), ui->groupBox->parentWidget());
     btnSaidaUsoProprio->setToolTip(QStringLiteral("Tira uma quantidade do estoque para uso da loja e registra o motivo."));
@@ -116,8 +118,9 @@ void AlterarProduto::reorganizarAbaPrincipal()
     chSemEstoque->setGeometry(x, y, w, 24);
     chUsoLoja->setGeometry(x, y + 30, w, 24);
     chBalanca->setGeometry(x, y + 60, w, 24);
-    btnSaidaUsoProprio->setGeometry(x, y + 94, 200, 32);
-    ui->tabWidget->setMinimumHeight(y + 94 + 32 + ui->tabWidget->tabBar()->height() + 24);
+    chRevenda->setGeometry(x, y + 90, w, 24);
+    btnSaidaUsoProprio->setGeometry(x, y + 124, 200, 32);
+    ui->tabWidget->setMinimumHeight(y + 124 + 32 + ui->tabWidget->tabBar()->height() + 24);
 }
 
 AlterarProduto::~AlterarProduto()
@@ -141,6 +144,8 @@ void AlterarProduto::TrazerInfo(const ProdutoDTO &produto)
         chUsoLoja->setChecked(produto.usoLoja);
     if (chBalanca)
         chBalanca->setChecked(produto.balanca);
+    if (chRevenda)
+        chRevenda->setChecked(produto.revenda);
     ui->Ledit_AltPrecoFornecedor->setText(produto.precoFornecedor != 0.0
                                               ? portugues.toString(produto.precoFornecedor, 'f', 2)
                                               : QString());
@@ -167,6 +172,7 @@ void AlterarProduto::TrazerInfo(const ProdutoDTO &produto)
      p.semControleEstoque = chSemEstoque && chSemEstoque->isChecked();
      p.usoLoja = chUsoLoja && chUsoLoja->isChecked();
      p.balanca = chBalanca && chBalanca->isChecked();
+     p.revenda = chRevenda && chRevenda->isChecked();
      p.precoFornecedor = portugues.toDouble(ui->Ledit_AltPrecoFornecedor->text());
      p.percentLucro = portugues.toDouble(ui->Ledit_AltPercentualLucro->text());
      p.uCom = ui->CBox_AltUCom->currentText();

@@ -772,14 +772,13 @@ export function registrarRotasConsulta(app, { pool, config, exigirSessao, lojaUn
   app.get('/api/painel/revenda/tabela', async (req) => {
     await comLoja(req);
     const L = req.loja.id;
-    // além da tabela de entrega, os produtos feitos na casa (sem controle de estoque) que NÃO são lanche de chapa: rocambole, bolo etc.,
-    // com o preço de gôndola. Os lanches de chapa (faixa de código de lanche) não entram: não dá para revender.
+    // além da tabela de entrega, só os produtos marcados como "Produto de revenda" no cadastro do PDV, com o preço de gôndola
     const r = await pool.query(
       `SELECT descricao, preco, un_comercial FROM espelho.produtos
-       WHERE loja_id = $1 AND coalesce(sem_controle_estoque, false) AND NOT painel.eh_lanche(codigo_barras, $2, $3) AND NOT coalesce(uso_loja, false)
+       WHERE loja_id = $1 AND coalesce(revenda, false) AND NOT coalesce(uso_loja, false)
          AND coalesce(preco, 0) > 0 AND descricao IS NOT NULL
        ORDER BY descricao LIMIT 300`,
-      [L, config.lancheMin, config.lancheMax],
+      [L],
     );
     const taxa = await taxaDaLoja(pool, L);
     return { ...tabelaRevenda(), cadastro: r.rows.map((x) => ({ descricao: x.descricao, unidade: x.un_comercial, preco: comTaxa(x.preco, taxa) })) };

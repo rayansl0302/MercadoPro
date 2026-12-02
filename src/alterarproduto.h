@@ -51,6 +51,7 @@ protected:
     class QCheckBox *chSemEstoque = nullptr;
     class QCheckBox *chUsoLoja = nullptr;
     class QCheckBox *chBalanca = nullptr;
+    class QCheckBox *chRevenda = nullptr;
     class QLabel *lblPrecoComTaxa = nullptr;   // "preço de venda com a taxa da maquininha"
     void atualizarPrecoComTaxa();
     void reorganizarAbaPrincipal();   // empilha aviso de taxa, caixas e botão abaixo do grupo Preços, sem sobrepor

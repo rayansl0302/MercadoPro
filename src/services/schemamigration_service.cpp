@@ -2539,6 +2539,32 @@ SchemaMigration_service::Resultado SchemaMigration_service::update() {
             break;
         }
 
+        case 34:
+        {
+            // versao 35: produto de revenda. Só os marcados saem na lista de revenda do painel online.
+            if (!db.transaction()) {
+                qDebug() << "Error: unable to start transaction";
+                return {false, SchemaErro::ErroMigracao, "Erro ao iniciar migracao 35", dbSchemaVersion};
+            }
+            QSqlQuery query(db);
+            if (!query.exec("ALTER TABLE produtos ADD COLUMN revenda BOOLEAN NOT NULL DEFAULT false")) {
+                qDebug() << "Erro migracao 35:" << query.lastError().text();
+                db.rollback();
+                return {false, SchemaErro::ErroMigracao, "Erro na migracao 35 (produto de revenda)", dbSchemaVersion};
+            }
+            if (!setSchemaVersion(35)) {
+                db.rollback();
+                return {false, SchemaErro::ErroMigracao, "Erro ao gravar versao 35", dbSchemaVersion};
+            }
+            if (!db.commit()) {
+                db.rollback();
+                return {false, SchemaErro::ErroMigracao, "Erro ao confirmar migracao 35", dbSchemaVersion};
+            }
+            dbSchemaVersion = 35;
+            qDebug() << "Migracao para versao 35 concluida.";
+            break;
+        }
+
         }
     }
     qDebug() << "ultima versao schema " <<  dbSchemaLastVersion;
