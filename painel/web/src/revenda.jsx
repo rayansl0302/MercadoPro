@@ -24,7 +24,12 @@ export function Revenda() {
   const [copiado, setCopiado] = useState(false);
   const [editado, setEditado] = useState(null);
 
-  useEffect(() => { api.get('/api/painel/revenda/tabela').then(setTabela).catch((x) => setErro(x.message)); }, []);
+  const [atualizando, setAtualizando] = useState(false);
+  const carregar = async () => {
+    setAtualizando(true); setErro('');
+    try { setTabela(await api.get('/api/painel/revenda/tabela')); setEditado(null); } catch (x) { setErro(x.message); } finally { setAtualizando(false); }
+  };
+  useEffect(() => { carregar(); }, []);
 
   const texto = useMemo(() => {
     if (!tabela) return '';
@@ -62,6 +67,7 @@ export function Revenda() {
     <div className="space-y-4">
       <Secao titulo="Lista de revenda">
         <p className="mb-3 text-sm text-slate-500">Pães e lanches com os preços de revenda (a mesma tabela da entrega), prontos para colar no WhatsApp.</p>
+        <button type="button" disabled={atualizando} onClick={carregar} className="mb-3 rounded border border-slate-300 bg-white px-4 py-2 text-sm hover:bg-slate-50 disabled:opacity-50">{atualizando ? 'Atualizando…' : 'Atualizar'}</button>
         {erro && <p className="mb-3 rounded bg-red-50 p-2 text-sm text-red-800">{erro}</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block"><span className="text-xs text-slate-500">Título</span>
