@@ -693,5 +693,6 @@ describe('orçamento de entrega', () => {
     expect(t.itens.find((i) => i.id === 'e9')).toMatchObject({ preco: 0.5 });
     expect(t.itens.find((i) => i.id === 'e4')).toMatchObject({ preco: 4.5 });
     expect(t.especiais).toContain('cacau');
+    expect(Array.isArray(t.cadastro)).toBe(true);
   });
 });

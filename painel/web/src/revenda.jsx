@@ -19,6 +19,8 @@ export function Revenda() {
   const [erro, setErro] = useState('');
   const [titulo, setTitulo] = useState('Tabela de revenda');
   const [rodape, setRodape] = useState('');
+  const [desconto, setDesconto] = useState('0');
+  const [excluidos, setExcluidos] = useState(() => new Set());
   const [copiado, setCopiado] = useState(false);
   const [editado, setEditado] = useState(null);
 
@@ -38,9 +40,18 @@ export function Revenda() {
     if (especial) linhas.push(`• Pães especiais (${tabela.especiais.join(', ')}): ${moeda(especial.preco)} cada`);
     linhas.push('', '*Lanches*');
     for (const c of outros) linhas.push(`• ${nomeLanche(c)}: ${moeda(c.preco)} ${cada(c)}`);
+    const pct = Math.min(100, Math.max(0, Number(String(desconto).replace(',', '.')) || 0));
+    const doCadastro = (tabela.cadastro ?? []).filter((c) => !excluidos.has(c.descricao));
+    if (doCadastro.length) {
+      linhas.push('', '*Outros lanches*');
+      for (const c of doCadastro) {
+        const preco = Math.round(Number(c.preco) * (1 - pct / 100) * 100) / 100;
+        linhas.push(`• ${bonito(c.descricao)}: ${moeda(preco)} ${ehKg(c.unidade) ? 'o kg' : 'cada'}`);
+      }
+    }
     if (rodape.trim()) linhas.push('', rodape.trim());
     return linhas.join('\n');
-  }, [tabela, titulo, rodape]);
+  }, [tabela, titulo, rodape, desconto, excluidos]);
 
   const mostrado = editado ?? texto;
   const copiar = async () => {
@@ -58,6 +69,21 @@ export function Revenda() {
           <label className="block"><span className="text-xs text-slate-500">Frase no final (opcional)</span>
             <input className="w-full rounded border border-slate-300 px-3 py-2 text-sm" placeholder="Ex.: Pedidos com 1 dia de antecedência" value={rodape} onChange={(e) => { setRodape(e.target.value); setEditado(null); }} /></label>
         </div>
+        <label className="mt-3 block max-w-xs"><span className="text-xs text-slate-500">Desconto de revenda nos lanches do cadastro (%)</span>
+          <input className="w-full rounded border border-slate-300 px-3 py-2 text-sm" inputMode="decimal" value={desconto} onChange={(e) => { setDesconto(e.target.value); setEditado(null); }} /></label>
+        {(tabela?.cadastro?.length ?? 0) > 0 && (
+          <details className="mt-3 text-sm">
+            <summary className="cursor-pointer text-slate-600">Lanches do cadastro na lista ({tabela.cadastro.length - excluidos.size} de {tabela.cadastro.length})</summary>
+            <div className="mt-2 grid max-h-64 gap-1 overflow-auto sm:grid-cols-2">
+              {tabela.cadastro.map((c) => (
+                <label key={c.descricao} className="flex items-center gap-2">
+                  <input type="checkbox" checked={!excluidos.has(c.descricao)} onChange={() => { setExcluidos((s) => { const n = new Set(s); if (n.has(c.descricao)) n.delete(c.descricao); else n.add(c.descricao); return n; }); setEditado(null); }} />
+                  <span>{bonito(c.descricao)} · {moeda(c.preco)}</span>
+                </label>
+              ))}
+            </div>
+          </details>
+        )}
       </Secao>
       <Secao titulo="Texto para enviar">
         <textarea className="h-80 w-full rounded border border-slate-300 p-3 font-mono text-sm" value={mostrado} onChange={(e) => setEditado(e.target.value)} />

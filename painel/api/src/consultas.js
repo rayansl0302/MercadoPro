@@ -771,7 +771,17 @@ export function registrarRotasConsulta(app, { pool, config, exigirSessao, lojaUn
   });
   app.get('/api/painel/revenda/tabela', async (req) => {
     await comLoja(req);
-    return tabelaRevenda();
+    const L = req.loja.id;
+    // além da tabela de entrega, os lanches cadastrados (faixa de código de lanche): rocambole, bolo etc., com o preço de gôndola
+    const r = await pool.query(
+      `SELECT descricao, preco, un_comercial FROM espelho.produtos
+       WHERE loja_id = $1 AND painel.eh_lanche(codigo_barras, $2, $3) AND NOT coalesce(uso_loja, false)
+         AND coalesce(preco, 0) > 0 AND descricao IS NOT NULL
+       ORDER BY descricao LIMIT 300`,
+      [L, config.lancheMin, config.lancheMax],
+    );
+    const taxa = await taxaDaLoja(pool, L);
+    return { ...tabelaRevenda(), cadastro: r.rows.map((x) => ({ descricao: x.descricao, unidade: x.un_comercial, preco: comTaxa(x.preco, taxa) })) };
   });
   app.get('/api/painel/orcamento/buscar', async (req) => {
     await comLoja(req);
