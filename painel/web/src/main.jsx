@@ -9,10 +9,11 @@ import { CampoSenha, TrocarSenha, Usuarios } from './conta.jsx';
 import { Balanca } from './balanca.jsx';
 import { Metas } from './metas.jsx';
 import { Orcamento } from './orcamento.jsx';
+import { Revenda } from './revenda.jsx';
 
 const MENU = [
   ['geral', 'Início'], ['vendas', 'Vendas'], ['caixas', 'Caixas'], ['pagar', 'Contas a pagar'], ['metas', 'Metas e despesas fixas'], ['receber', 'A receber'],
-  ['estoque', 'Estoque'], ['maisvendidos', 'Mais vendidos'], ['orcamento', 'Orçamento'], ['fiscal', 'Fiscal e segurança'], ['loja', 'Loja e pedidos'],
+  ['estoque', 'Estoque'], ['maisvendidos', 'Mais vendidos'], ['orcamento', 'Orçamento'], ['revenda', 'Revenda'], ['fiscal', 'Fiscal e segurança'], ['loja', 'Loja e pedidos'],
 ];
 
 
@@ -107,6 +108,7 @@ function App() {
     estoque: <Estoque />,
     maisvendidos: <MaisVendidos />,
     orcamento: <Orcamento />,
+    revenda: <Revenda />,
     fiscal: <Agrupada abas={[['f', 'Notas fiscais', <Fiscal />], ['s', 'Segurança', <Seguranca />]]} />,
     usuarios: <Usuarios eu={usuario} avisar={setAviso} />,
     loja: <Agrupada abas={[['p', 'Pedidos enviados', <Pedidos podeAgir={podeAgir} />], ['s', 'Sincronização', <Sincronizacao />]]} />,

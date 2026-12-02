@@ -1,0 +1,71 @@
+// Revenda: lista de pães e lanches com os preços de revenda (a mesma tabela da entrega), em texto pronto para o WhatsApp.
+import { useEffect, useMemo, useState } from 'react';
+import { api, moeda } from './api.js';
+import { Secao } from './ui.jsx';
+
+const ehKg = (u) => /^(kg|kgs|quilo|quilos)$/i.test(String(u ?? '').trim());
+const bonito = (t) => String(t).toLowerCase().replace(/(^|[\s(-])(\S)/g, (_, a, b) => a + b.toUpperCase()).replace(/\b(De|Do|Da|Com|Sem|Un)\b/g, (x) => x.toLowerCase());
+const cada = (c) => (ehKg(c.unidade) ? 'o kg' : c.unidade === 'bandeja' ? 'a bandeja' : c.unidade === 'prato' ? 'o prato' : 'cada');
+
+// "MINI ESFIRRA - PRATO 3 UN" -> "Mini esfirra (prato com 3 un)"
+function nomeLanche(c) {
+  const m = c.descricao.match(/^(.*?)\s*-\s*(PRATO|BANDEJA)\s*(\d+)\s*UN$/i);
+  if (m) return `${bonito(m[1])} (${m[2].toLowerCase()} com ${m[3]} un)`;
+  return bonito(c.descricao.replace(/\s*-\s*PACOTE\s*\(KG\)\s*$/i, '').replace(/\s*-\s*PRATO\s*$/i, ' (prato)'));
+}
+
+export function Revenda() {
+  const [tabela, setTabela] = useState(null);
+  const [erro, setErro] = useState('');
+  const [titulo, setTitulo] = useState('Tabela de revenda');
+  const [rodape, setRodape] = useState('');
+  const [copiado, setCopiado] = useState(false);
+  const [editado, setEditado] = useState(null);
+
+  useEffect(() => { api.get('/api/painel/revenda/tabela').then(setTabela).catch((x) => setErro(x.message)); }, []);
+
+  const texto = useMemo(() => {
+    if (!tabela) return '';
+    const itens = tabela.itens;
+    const caseiro = itens.find((c) => c.id === 'e1');
+    const especial = itens.find((c) => c.id === 'e9');
+    const outros = itens.filter((c) => c.id !== 'e1' && c.id !== 'e9');
+    const linhas = [`*${titulo.trim() || 'Tabela de revenda'}*`, '', '*Pães*'];
+    if (caseiro) {
+      linhas.push(`• Pão caseiro (sal, milho, leite e outros): ${moeda(caseiro.preco)} cada`);
+      if (caseiro.qtdFaixa) linhas.push(`   A partir de ${caseiro.qtdFaixa} pães: ${moeda(caseiro.precoFaixa)} cada (vale para a soma dos pães caseiros do pedido)`);
+    }
+    if (especial) linhas.push(`• Pães especiais (${tabela.especiais.join(', ')}): ${moeda(especial.preco)} cada`);
+    linhas.push('', '*Lanches*');
+    for (const c of outros) linhas.push(`• ${nomeLanche(c)}: ${moeda(c.preco)} ${cada(c)}`);
+    if (rodape.trim()) linhas.push('', rodape.trim());
+    return linhas.join('\n');
+  }, [tabela, titulo, rodape]);
+
+  const mostrado = editado ?? texto;
+  const copiar = async () => {
+    try { await navigator.clipboard.writeText(mostrado); setCopiado(true); setTimeout(() => setCopiado(false), 2000); } catch { setErro('Não consegui copiar sozinho: selecione o texto e copie.'); }
+  };
+
+  return (
+    <div className="space-y-4">
+      <Secao titulo="Lista de revenda">
+        <p className="mb-3 text-sm text-slate-500">Pães e lanches com os preços de revenda (a mesma tabela da entrega), prontos para colar no WhatsApp.</p>
+        {erro && <p className="mb-3 rounded bg-red-50 p-2 text-sm text-red-800">{erro}</p>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block"><span className="text-xs text-slate-500">Título</span>
+            <input className="w-full rounded border border-slate-300 px-3 py-2 text-sm" value={titulo} onChange={(e) => { setTitulo(e.target.value); setEditado(null); }} /></label>
+          <label className="block"><span className="text-xs text-slate-500">Frase no final (opcional)</span>
+            <input className="w-full rounded border border-slate-300 px-3 py-2 text-sm" placeholder="Ex.: Pedidos com 1 dia de antecedência" value={rodape} onChange={(e) => { setRodape(e.target.value); setEditado(null); }} /></label>
+        </div>
+      </Secao>
+      <Secao titulo="Texto para enviar">
+        <textarea className="h-80 w-full rounded border border-slate-300 p-3 font-mono text-sm" value={mostrado} onChange={(e) => setEditado(e.target.value)} />
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button type="button" onClick={copiar} className="rounded-lg bg-marca px-4 py-2 text-sm font-medium text-white">{copiado ? 'Copiado!' : 'Copiar'}</button>
+          {editado != null && <button type="button" className="rounded border border-slate-300 px-3 py-2 text-sm" onClick={() => setEditado(null)}>Refazer o texto</button>}
+        </div>
+      </Secao>
+    </div>
+  );
+}

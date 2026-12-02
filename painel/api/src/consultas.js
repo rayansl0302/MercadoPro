@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { ErroHttp } from './ciclo.js';
 import { taxaDaLoja, comTaxa } from './precotaxa.js';
-import { candidatosEntrega, interpretarLista, lerLinha } from './orcamento.js';
+import { candidatosEntrega, interpretarLista, lerLinha, tabelaRevenda } from './orcamento.js';
 
 // Consultas do painel (somente leitura, sobre o espelho). A API é o contrato com a tela: se a loja mudar de
 // estrutura, só o espelho e estas consultas se ajustam, a tela não percebe.
@@ -768,6 +768,10 @@ export function registrarRotasConsulta(app, { pool, config, exigirSessao, lojaUn
     await comLoja(req);
     const q = z.object({ texto: z.string().max(8000) }).parse(req.body ?? {});
     return interpretarLista(q.texto);
+  });
+  app.get('/api/painel/revenda/tabela', async (req) => {
+    await comLoja(req);
+    return tabelaRevenda();
   });
   app.get('/api/painel/orcamento/buscar', async (req) => {
     await comLoja(req);

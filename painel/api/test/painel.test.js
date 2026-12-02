@@ -687,5 +687,11 @@ describe('orçamento de entrega', () => {
     expect(ls[8].quantidade).toBe(2);
     const b = await obter(cookie, '/api/painel/orcamento/buscar?q=esfirra');
     expect(b.candidatos[0].id).toBe('e4');
+    // tabela de revenda (aba Revenda): os mesmos preços da entrega
+    const t = await obter(cookie, '/api/painel/revenda/tabela');
+    expect(t.itens.find((i) => i.id === 'e1')).toMatchObject({ preco: 0.4, qtdFaixa: 150, precoFaixa: 0.3 });
+    expect(t.itens.find((i) => i.id === 'e9')).toMatchObject({ preco: 0.5 });
+    expect(t.itens.find((i) => i.id === 'e4')).toMatchObject({ preco: 4.5 });
+    expect(t.especiais).toContain('cacau');
   });
 });

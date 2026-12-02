@@ -70,6 +70,11 @@ export function candidatosEntrega(tokens) {
   return { candidatos: [paraCandidato(CASEIRO), ...ENTREGA.slice(1).map(paraCandidato)], sabor: true };
 }
 
+// tabela de revenda (a mesma da entrega) para a aba "Revenda": itens com preço, faixa e unidade
+export function tabelaRevenda() {
+  return { itens: ENTREGA.map(paraCandidato), especiais: ['cacau', 'cebola', 'cenoura', 'orégano'] };
+}
+
 export function interpretarLista(texto) {
   const linhas = [];
   for (const bruta of String(texto ?? '').split(/\r?\n/).slice(0, 200)) {
