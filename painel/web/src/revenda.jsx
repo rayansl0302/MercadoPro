@@ -20,7 +20,8 @@ export function Revenda() {
   const [titulo, setTitulo] = useState('Tabela de revenda');
   const [rodape, setRodape] = useState('');
   const [desconto, setDesconto] = useState('0');
-  const [excluidos, setExcluidos] = useState(() => new Set());
+  // o que o usuário desmarcou fica lembrado neste navegador
+  const [excluidos, setExcluidos] = useState(() => { try { return new Set(JSON.parse(localStorage.getItem('revenda_excluidos') ?? '[]')); } catch { return new Set(); } });
   const [copiado, setCopiado] = useState(false);
   const [editado, setEditado] = useState(null);
 
@@ -48,7 +49,7 @@ export function Revenda() {
     const pct = Math.min(100, Math.max(0, Number(String(desconto).replace(',', '.')) || 0));
     const doCadastro = (tabela.cadastro ?? []).filter((c) => !excluidos.has(c.descricao));
     if (doCadastro.length) {
-      linhas.push('', '*Outros lanches*');
+      linhas.push('', '*Outros produtos*');
       for (const c of doCadastro) {
         const preco = Math.round(Number(c.preco) * (1 - pct / 100) * 100) / 100;
         linhas.push(`• ${bonito(c.descricao)}: ${moeda(preco)} ${ehKg(c.unidade) ? 'o kg' : 'cada'}`);
@@ -75,15 +76,15 @@ export function Revenda() {
           <label className="block"><span className="text-xs text-slate-500">Frase no final (opcional)</span>
             <input className="w-full rounded border border-slate-300 px-3 py-2 text-sm" placeholder="Ex.: Pedidos com 1 dia de antecedência" value={rodape} onChange={(e) => { setRodape(e.target.value); setEditado(null); }} /></label>
         </div>
-        <label className="mt-3 block max-w-xs"><span className="text-xs text-slate-500">Desconto de revenda nos lanches do cadastro (%)</span>
+        <label className="mt-3 block max-w-xs"><span className="text-xs text-slate-500">Desconto de revenda nos outros produtos (%)</span>
           <input className="w-full rounded border border-slate-300 px-3 py-2 text-sm" inputMode="decimal" value={desconto} onChange={(e) => { setDesconto(e.target.value); setEditado(null); }} /></label>
         {(tabela?.cadastro?.length ?? 0) > 0 && (
           <details className="mt-3 text-sm">
-            <summary className="cursor-pointer text-slate-600">Lanches do cadastro na lista ({tabela.cadastro.length - excluidos.size} de {tabela.cadastro.length})</summary>
+            <summary className="cursor-pointer text-slate-600">Outros produtos do cadastro na lista ({tabela.cadastro.length - excluidos.size} de {tabela.cadastro.length})</summary>
             <div className="mt-2 grid max-h-64 gap-1 overflow-auto sm:grid-cols-2">
               {tabela.cadastro.map((c) => (
                 <label key={c.descricao} className="flex items-center gap-2">
-                  <input type="checkbox" checked={!excluidos.has(c.descricao)} onChange={() => { setExcluidos((s) => { const n = new Set(s); if (n.has(c.descricao)) n.delete(c.descricao); else n.add(c.descricao); return n; }); setEditado(null); }} />
+                  <input type="checkbox" checked={!excluidos.has(c.descricao)} onChange={() => { setExcluidos((s) => { const n = new Set(s); if (n.has(c.descricao)) n.delete(c.descricao); else n.add(c.descricao); try { localStorage.setItem('revenda_excluidos', JSON.stringify([...n])); } catch { /* sem armazenamento */ } return n; }); setEditado(null); }} />
                   <span>{bonito(c.descricao)} · {moeda(c.preco)}</span>
                 </label>
               ))}
