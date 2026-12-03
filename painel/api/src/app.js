@@ -91,7 +91,7 @@ export function criarApp({ pool, config }) {
     };
 
     painel.post('/api/painel/login', async (req, resp) => {
-      const corpo = z.object({ email: z.string().max(200), senha: z.string().max(200), codigo: z.string().max(10).optional(), lembrar: z.boolean().optional() }).parse(req.body ?? {});
+      const corpo = z.object({ email: z.string().max(200), senha: z.string().max(200).default(''), codigo: z.string().max(10).optional(), lembrar: z.boolean().optional() }).parse(req.body ?? {});
       const r = await entrar(pool, config, { ...corpo, ip: req.ip });
       // "manter conectado" guarda o cookie por 30 dias; sem marcar, ele some quando o navegador fecha
       resp.setCookie(COOKIE, r.token, { httpOnly: true, sameSite: 'strict', secure: config.cookieSeguro, path: '/', ...(r.lembrar ? { maxAge: r.horas * 3600 } : {}) });

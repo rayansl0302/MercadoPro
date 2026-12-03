@@ -44,7 +44,7 @@ function Login({ onEntrou }) {
         <img src="/logo.png" alt="MercadoPro" className="mb-1 h-12 w-auto" />
         <p className="mb-5 text-sm text-slate-500">Painel de gestão</p>
         <label className="mb-3 block text-sm">E-mail<input className={c} type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></label>
-        <CampoSenha rotulo="Senha" valor={f.senha} onChange={(v) => setF({ ...f, senha: v })} auto="current-password" />
+        <CampoSenha rotulo={pedeCodigo ? 'Senha (não precisa se usar o código)' : 'Senha'} valor={f.senha} onChange={(v) => setF({ ...f, senha: v })} auto="current-password" opcional={pedeCodigo && f.codigo.trim().length > 0} />
         {pedeCodigo && <label className="mb-3 block text-sm">Código do aplicativo autenticador<input className={c} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={f.codigo} onChange={(e) => setF({ ...f, codigo: e.target.value })} /></label>}
         <label className="mb-1 flex items-center gap-2 text-sm"><input type="checkbox" checked={lembrar} onChange={(e) => setLembrar(e.target.checked)} />Manter conectado por 30 dias</label>
         <label className="mb-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={lembrarEmail} onChange={(e) => setLembrarEmail(e.target.checked)} />Lembrar meu e-mail neste aparelho</label>

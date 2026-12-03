@@ -21,14 +21,22 @@ export async function entrar(pool, config, { email, senha, codigo, lembrar, ip }
   if (usuario?.bloqueado_ate && usuario.bloqueado_ate > new Date()) {
     throw new ErroHttp(423, 'Muitas tentativas. Aguarde alguns minutos e tente de novo.');
   }
-  const senhaOk = await conferirSenha(String(senha ?? ''), usuario?.senha_hash ?? (await hashFalso()));
-  let ok = Boolean(usuario) && usuario.ativo && senhaOk;
-
-  if (ok && config.exigir2fa) {
-    if (!usuario.totp_ativo || !usuario.totp_segredo) {
-      throw new ErroHttp(403, 'A verificação em duas etapas ainda não foi configurada para este usuário. Peça ao administrador.');
+  const codigoDigitado = String(codigo ?? '').trim();
+  const temTotp = Boolean(usuario?.totp_ativo && usuario?.totp_segredo);
+  let ok;
+  if (codigoDigitado && temTotp) {
+    // com o código do aplicativo autenticador não precisa de senha: só e-mail + código válido (a tentativa errada conta no bloqueio)
+    await conferirSenha('', await hashFalso());
+    ok = Boolean(usuario) && usuario.ativo && conferirTotp(usuario.totp_segredo, codigoDigitado);
+  } else {
+    const senhaOk = await conferirSenha(String(senha ?? ''), usuario?.senha_hash ?? (await hashFalso()));
+    ok = Boolean(usuario) && usuario.ativo && senhaOk;
+    if (ok && config.exigir2fa) {
+      if (!temTotp) {
+        throw new ErroHttp(403, 'A verificação em duas etapas ainda não foi configurada para este usuário. Peça ao administrador.');
+      }
+      ok = conferirTotp(usuario.totp_segredo, codigo);
     }
-    ok = conferirTotp(usuario.totp_segredo, codigo);
   }
 
   if (!ok) {

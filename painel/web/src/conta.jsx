@@ -20,12 +20,12 @@ export function Modal({ titulo, onFechar, children }) {
 export const PERFIS = { consulta: 'Consulta (só vê)', gerente: 'Gerente (vê e pede ações)', admin: 'Administrador (também gerencia usuários)' };
 
 // campo de senha com botão de mostrar/ocultar
-function CampoSenha({ rotulo, valor, onChange, auto }) {
+function CampoSenha({ rotulo, valor, onChange, auto, opcional }) {
   const [ver, setVer] = useState(false);
   return (
     <Campo rotulo={rotulo}>
       <div className="relative">
-        <input className={`${entrada} pr-16`} type={ver ? 'text' : 'password'} autoComplete={auto} value={valor} onChange={(e) => onChange(e.target.value)} required />
+        <input className={`${entrada} pr-16`} type={ver ? 'text' : 'password'} autoComplete={auto} value={valor} onChange={(e) => onChange(e.target.value)} required={!opcional} />
         <button type="button" className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-slate-500 underline" onClick={() => setVer((v) => !v)}>{ver ? 'ocultar' : 'mostrar'}</button>
       </div>
     </Campo>

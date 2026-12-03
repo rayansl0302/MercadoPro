@@ -72,6 +72,11 @@ describe('entrada no painel', () => {
     expect((await login(appComDuasEtapas, u, { codigo: '000000' })).r.statusCode).toBe(401);       // código errado
     const ok = await login(appComDuasEtapas, u, { codigo: codigoTotp(segredo) });
     expect(ok.r.statusCode).toBe(200);
+    // só e-mail + código do aplicativo: não precisa de senha
+    const r1 = await appComDuasEtapas.inject({ method: 'POST', url: '/api/painel/login', headers: H, payload: { email: u.email, codigo: codigoTotp(segredo) } });
+    expect(r1.statusCode).toBe(200);
+    const r2 = await appComDuasEtapas.inject({ method: 'POST', url: '/api/painel/login', headers: H, payload: { email: u.email, codigo: '000000' } });
+    expect(r2.statusCode).toBe(401);
 
     const semConfig = await criarUsuario(pool, { email: 'sem2fa@exemplo.com', nome: 'Sem2fa' });
     const r = await login(appComDuasEtapas, semConfig, { codigo: '123456' });
