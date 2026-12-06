@@ -45,3 +45,31 @@ export async function consultarPagamento(config, id) {
   const d = await chamar(config, `/v1/payments/${encodeURIComponent(id)}`);
   return { id: String(d.id), status: d.status, valor: Number(d.transaction_amount), referencia: d.external_reference ?? null };
 }
+
+// ---- Checkout Pro: o cliente paga numa página do Mercado Pago e volta para a loja
+const publico = (u) => Boolean(u) && !/^https?:\/\/(localhost|127\.|0\.0\.0\.0|\[::1\])/i.test(u);
+
+export async function criarPreferencia(config, { codigo, itens, nomeLoja }) {
+  const base = (config.urlPublica ?? '').replace(/[/]+$/, '');
+  const volta = (r) => `${base}/pizza?pedido=${codigo}&mp=${r}`;
+  const d = await chamar(config, '/checkout/preferences', {
+    method: 'POST',
+    body: JSON.stringify({
+      items: itens.map((i) => ({ title: String(i.titulo).slice(0, 120), quantity: i.qtd, unit_price: Number(i.preco), currency_id: 'BRL' })),
+      external_reference: codigo,
+      statement_descriptor: String(nomeLoja ?? 'NSP').slice(0, 22),
+      ...(base ? { back_urls: { success: volta('ok'), pending: volta('pendente'), failure: volta('erro') }, auto_return: 'approved' } : {}),
+      ...(publico(base) ? { notification_url: `${base}/api/publico/pizza/mp-webhook` } : {}),
+      expires: true,
+      expiration_date_to: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString().replace('Z', '+00:00'),
+    }),
+  });
+  if (!d?.init_point) throw new ErroHttp(502, 'O Mercado Pago não devolveu o link de pagamento.');
+  return { url: d.init_point };
+}
+
+// pagamentos do pedido (o Mercado Pago guarda cada tentativa): serve de conferência quando o aviso (webhook) não chegou
+export async function pagamentosDoPedido(config, codigo) {
+  const d = await chamar(config, `/v1/payments/search?external_reference=${encodeURIComponent(codigo)}&sort=date_created&criteria=desc&limit=10`);
+  return (d?.results ?? []).map((x) => ({ id: String(x.id), status: x.status, valor: Number(x.transaction_amount) }));
+}

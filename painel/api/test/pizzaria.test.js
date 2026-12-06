@@ -3,15 +3,24 @@ import { criarApp } from '../src/app.js';
 import { configTeste, criarLoja, criarUsuario, limpar, prepararBanco } from './ajuda.js';
 
 const H = { 'x-requested-with': 'painel' };
-let pool; let app; let cookie; let pagamentosMp; let chamadasMp;
+let pool; let app; let cookie; let pagamentosMp; let chamadasMp; let buscaMp;
 
 const fakeMp = async (url, opcoes = {}) => {
   chamadasMp.push({ url, opcoes });
+  if (url.includes('/checkout/preferences')) {
+    const b = JSON.parse(opcoes.body);
+    return { ok: true, json: async () => ({ id: 'pref', init_point: `https://mp.test/pagar/${b.external_reference}?t=${chamadasMp.length}` }) };
+  }
+  if (url.includes('/v1/payments/search')) {
+    const ref = new URL(url).searchParams.get('external_reference');
+    return { ok: true, json: async () => ({ results: buscaMp[ref] ?? [] }) };
+  }
   if (opcoes.method === 'POST') {
     const b = JSON.parse(opcoes.body);
     return { ok: true, json: async () => ({ id: 777, point_of_interaction: { transaction_data: { qr_code: `PIX-${b.external_reference}`, qr_code_base64: 'QUJD' } } }) };
   }
   const id = url.split('/').pop();
+  if (!pagamentosMp[id]) return { ok: false, json: async () => ({ message: 'not found' }) };
   return { ok: true, json: async () => pagamentosMp[id] };
 };
 
@@ -27,6 +36,7 @@ beforeEach(async () => {
   await limpar(pool);
   chamadasMp = [];
   pagamentosMp = {};
+  buscaMp = {};
   app = criarApp({ pool, config: configTeste({ mpAccessToken: 'TESTE', mpFetch: fakeMp }) });
   await criarLoja(pool);
   const u = await criarUsuario(pool);
@@ -158,6 +168,42 @@ describe('pizzaria online', () => {
     const w = await app.inject({ method: 'POST', url: '/api/publico/pizza/mp-webhook', payload: { type: 'payment', data: { id: '777' } } });
     expect(w.statusCode).toBe(200);
     expect((await app.inject({ method: 'GET', url: `/api/publico/pizza/pedido/${codigo}` })).json().pago).toBe(true);
+  });
+
+  it('Checkout Mercado Pago: link com os itens, recusa permite nova tentativa, só o valor certo aprovado paga', async () => {
+    const c = await montarCardapio();
+    const cardapio = (await app.inject({ method: 'GET', url: '/api/publico/pizza/cardapio' })).json();
+    expect(cardapio.pagamentos.mp).toBe(true);
+
+    const r = await app.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: pedidoBase(c, { pagamento: 'MP' }) });
+    expect(r.statusCode).toBe(200);
+    const { codigo, checkoutUrl } = r.json();
+    expect(checkoutUrl).toContain(`https://mp.test/pagar/${codigo}`);
+    const pref = JSON.parse(chamadasMp.find((x) => x.url.includes('/checkout/preferences')).opcoes.body);
+    expect(pref.external_reference).toBe(codigo);
+    expect(pref.items.reduce((s, i) => s + i.unit_price * i.quantity, 0)).toBeCloseTo(129, 2);   // itens + entrega = total
+    expect(pref.items.at(-1)).toMatchObject({ title: 'Entrega', unit_price: 6 });
+
+    const status = () => app.inject({ method: 'GET', url: `/api/publico/pizza/pedido/${codigo}` }).then((x) => x.json());
+    expect(await status()).toMatchObject({ pago: false, mpStatus: null, checkoutUrl });
+
+    buscaMp[codigo] = [{ id: 11, status: 'rejected', transaction_amount: 129 }];
+    expect(await status()).toMatchObject({ pago: false, mpStatus: 'rejected' });
+    const novo = (await app.inject({ method: 'POST', url: `/api/publico/pizza/pedido/${codigo}/pagar` })).json();
+    expect(novo.checkoutUrl).toContain(`https://mp.test/pagar/${codigo}`);
+
+    buscaMp[codigo] = [{ id: 12, status: 'approved', transaction_amount: 1 }, { id: 11, status: 'rejected', transaction_amount: 129 }];
+    expect((await status()).pago).toBe(false);                       // aprovado, mas de valor diferente: não vale
+    buscaMp[codigo] = [{ id: 13, status: 'approved', transaction_amount: 129 }, { id: 11, status: 'rejected', transaction_amount: 129 }];
+    expect(await status()).toMatchObject({ pago: true, mpStatus: 'approved', checkoutUrl: null });
+    expect((await app.inject({ method: 'POST', url: `/api/publico/pizza/pedido/${codigo}/pagar` })).statusCode).toBe(409);   // pago: sem novo link
+    const admin = (await painelGet('/api/painel/pizzaria/pedidos')).json().pedidos[0];
+    expect(admin).toMatchObject({ pagamento: 'MP', pago: true, mpStatus: 'approved' });
+  });
+
+  it('aviso (webhook) de pagamento desconhecido, como o de teste do Mercado Pago, responde 200', async () => {
+    const w = await app.inject({ method: 'POST', url: '/api/publico/pizza/mp-webhook', payload: { type: 'payment', data: { id: '123456' } } });
+    expect(w.statusCode).toBe(200);
   });
 
   it('Pix sem token configurado fica indisponível', async () => {

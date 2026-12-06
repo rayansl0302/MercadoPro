@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ErroHttp } from './ciclo.js';
 import { transacao } from './db.js';
 import { criarPedido } from './pedidos.js';
-import { consultarPagamento, criarPix, pixDisponivel } from './mercadopago.js';
+import { consultarPagamento, criarPix, criarPreferencia, pagamentosDoPedido, pixDisponivel } from './mercadopago.js';
 
 // Pizzaria online: cadastro (só no painel) e página pública de pedidos. Os preços são SEMPRE recalculados aqui,
 // a partir do cadastro: nada que o navegador do cliente mande como preço é usado.
@@ -24,7 +24,7 @@ async function garantirConfig(pool, lojaId) {
 
 const mapConfig = (c) => ({
   aberta: c.aberta, nome: c.nome, aviso: c.aviso, retirada: c.retirada, entrega: c.entrega,
-  pagPix: c.pag_pix, pagDinheiro: c.pag_dinheiro, pagCartao: c.pag_cartao, pedidoMinimo: Number(c.pedido_minimo), tempoEstimado: c.tempo_estimado, precoSabores: c.preco_sabores,
+  pagPix: c.pag_pix, pagDinheiro: c.pag_dinheiro, pagCartao: c.pag_cartao, pagMp: c.pag_mp, pedidoMinimo: Number(c.pedido_minimo), tempoEstimado: c.tempo_estimado, precoSabores: c.preco_sabores,
 });
 
 async function lerCardapio(pool, lojaId, { soAtivos }) {
@@ -56,15 +56,15 @@ export async function lerAdmin(pool, loja) {
 
 const esqConfig = z.object({
   aberta: z.boolean(), nome: z.string().trim().min(2).max(80), aviso: z.string().trim().max(300), retirada: z.boolean(), entrega: z.boolean(),
-  pagPix: z.boolean(), pagDinheiro: z.boolean(), pagCartao: z.boolean(), pedidoMinimo: reais, tempoEstimado: z.string().trim().max(60), precoSabores: z.enum(['MAIOR', 'MEDIA']).default('MAIOR'),
+  pagPix: z.boolean(), pagDinheiro: z.boolean(), pagCartao: z.boolean(), pagMp: z.boolean().default(true), pedidoMinimo: reais, tempoEstimado: z.string().trim().max(60), precoSabores: z.enum(['MAIOR', 'MEDIA']).default('MAIOR'),
 });
 export async function salvarConfig(pool, loja, corpo) {
   const c = esqConfig.parse(corpo);
   await garantirConfig(pool, loja.id);
   await pool.query(
     `UPDATE painel.pz_config SET aberta = $2, nome = $3, aviso = $4, retirada = $5, entrega = $6, pag_pix = $7, pag_dinheiro = $8, pag_cartao = $9,
-       pedido_minimo = $10, tempo_estimado = $11, preco_sabores = $12 WHERE loja_id = $1`,
-    [loja.id, c.aberta, c.nome, c.aviso, c.retirada, c.entrega, c.pagPix, c.pagDinheiro, c.pagCartao, c.pedidoMinimo, c.tempoEstimado, c.precoSabores],
+       pedido_minimo = $10, tempo_estimado = $11, preco_sabores = $12, pag_mp = $13 WHERE loja_id = $1`,
+    [loja.id, c.aberta, c.nome, c.aviso, c.retirada, c.entrega, c.pagPix, c.pagDinheiro, c.pagCartao, c.pedidoMinimo, c.tempoEstimado, c.precoSabores, c.pagMp],
   );
   return { ok: true };
 }
@@ -143,7 +143,7 @@ export async function removerBairro(pool, loja, id) {
 
 const mapPedido = (p) => ({
   id: Number(p.id), codigo: p.codigo, status: p.status, nome: p.nome, telefone: p.telefone, tipo: p.tipo, endereco: p.endereco, bairro: p.bairro,
-  itens: p.itens, subtotal: Number(p.subtotal), taxaEntrega: Number(p.taxa_entrega), total: Number(p.total), pagamento: p.pagamento,
+  itens: p.itens, subtotal: Number(p.subtotal), taxaEntrega: Number(p.taxa_entrega), total: Number(p.total), pagamento: p.pagamento, mpStatus: p.mp_status,
   trocoPara: p.troco_para === null ? null : Number(p.troco_para), observacao: p.observacao, pago: p.pago, criadoEm: p.criado_em,
 });
 
@@ -178,7 +178,7 @@ export async function cardapioPublico(pool, config, loja) {
   const cardapio = await lerCardapio(pool, loja.id, { soAtivos: true });
   return {
     nome: cfg.nome, aberta: cfg.aberta, aviso: cfg.aviso, retirada: cfg.retirada, entrega: cfg.entrega, pedidoMinimo: cfg.pedidoMinimo, tempoEstimado: cfg.tempoEstimado, precoSabores: cfg.precoSabores,
-    pagamentos: { pix: cfg.pagPix && pixDisponivel(config), dinheiro: cfg.pagDinheiro, cartao: cfg.pagCartao },
+    pagamentos: { pix: cfg.pagPix && pixDisponivel(config), mp: cfg.pagMp && pixDisponivel(config), dinheiro: cfg.pagDinheiro, cartao: cfg.pagCartao },
     tamanhos: cardapio.tamanhos.map(({ id, nome, maxSabores }) => ({ id, nome, maxSabores })),
     itens: cardapio.itens.filter((i) => i.precos.length).map(({ id, tipo, nome, descricao, precos }) => ({ id, tipo, nome, descricao, precos })),
     bairros: cardapio.bairros.map(({ id, nome, taxa }) => ({ id, nome, taxa })),
@@ -191,7 +191,7 @@ const esqPedido = z.object({
   tipo: z.enum(['ENTREGA', 'RETIRADA']),
   endereco: z.string().trim().max(200).default(''),
   bairroId: z.number().int().positive().optional(),
-  pagamento: z.enum(['PIX', 'DINHEIRO', 'CARTAO']),
+  pagamento: z.enum(['PIX', 'MP', 'DINHEIRO', 'CARTAO']),
   trocoPara: reais.optional(),
   observacao: z.string().trim().max(300).default(''),
   // pizza: tamanhoId + sabores (ids das pizzas, até o máximo do tamanho); bebida/outro: itemId
@@ -230,7 +230,7 @@ export async function criarPedidoPublico(pool, config, loja, corpo) {
   if (!cfg?.aberta) throw new ErroHttp(409, 'A loja não está recebendo pedidos agora.');
   if (p.tipo === 'ENTREGA' && !cfg.entrega) throw new ErroHttp(422, 'Entrega indisponível. Escolha retirada.');
   if (p.tipo === 'RETIRADA' && !cfg.retirada) throw new ErroHttp(422, 'Retirada indisponível. Escolha entrega.');
-  if ((p.pagamento === 'PIX' && !(cfg.pagPix && pixDisponivel(config))) || (p.pagamento === 'DINHEIRO' && !cfg.pagDinheiro) || (p.pagamento === 'CARTAO' && !cfg.pagCartao)) {
+  if ((p.pagamento === 'PIX' && !(cfg.pagPix && pixDisponivel(config))) || (p.pagamento === 'MP' && !(cfg.pagMp && pixDisponivel(config))) || (p.pagamento === 'DINHEIRO' && !cfg.pagDinheiro) || (p.pagamento === 'CARTAO' && !cfg.pagCartao)) {
     throw new ErroHttp(422, 'Forma de pagamento indisponível.');
   }
 
@@ -297,6 +297,15 @@ export async function criarPedidoPublico(pool, config, loja, corpo) {
   await cadastrarClienteNaLoja(pool, config, loja, { nome: p.nome, telefone: p.telefone, endereco: p.tipo === 'ENTREGA' ? p.endereco : '', bairro });
 
   const resposta = { codigo: pedido.codigo, total: totalC / 100, pagamento: p.pagamento };
+  if (p.pagamento === 'MP') {
+    try {
+      const link = await gerarLinkMp(pool, config, pedido.id, pedido.codigo, itens, taxaC, cfg.nome);
+      resposta.checkoutUrl = link;
+    } catch (e) {
+      await pool.query("UPDATE painel.pz_pedidos SET status = 'CANCELADO' WHERE id = $1", [pedido.id]);
+      throw e instanceof ErroHttp ? new ErroHttp(502, 'Não foi possível abrir o pagamento agora. Escolha outra forma de pagamento.') : e;
+    }
+  }
   if (p.pagamento === 'PIX') {
     try {
       const pix = await criarPix(config, { codigo: pedido.codigo, valor: emReais(totalC), descricao: `Pedido ${pedido.codigo} - ${cfg.nome}` });
@@ -310,22 +319,58 @@ export async function criarPedidoPublico(pool, config, loja, corpo) {
   return resposta;
 }
 
-export async function statusPublico(pool, loja, codigo) {
-  const r = await pool.query('SELECT codigo, status, pago, total, pagamento, tipo FROM painel.pz_pedidos WHERE loja_id = $1 AND codigo = $2', [loja.id, String(codigo).toUpperCase().slice(0, 12)]);
+async function gerarLinkMp(pool, config, id, codigo, itens, taxaC, nomeLoja) {
+  const linhas = itens.map((i) => ({ titulo: i.tamanho ? `${i.nome} (${i.tamanho})` : i.nome, qtd: i.qtd, preco: i.preco }));
+  if (taxaC > 0) linhas.push({ titulo: 'Entrega', qtd: 1, preco: taxaC / 100 });
+  const { url } = await criarPreferencia(config, { codigo, itens: linhas, nomeLoja });
+  await pool.query('UPDATE painel.pz_pedidos SET mp_checkout_url = $2 WHERE id = $1', [id, url]);
+  return url;
+}
+
+// Confere no Mercado Pago o que aconteceu com o pagamento do pedido (cobre o aviso/webhook que não chegou).
+// Pedido pago nunca volta a "não pago".
+async function conferirMp(pool, config, x) {
+  if (x.pago || !pixDisponivel(config) || !['PIX', 'MP'].includes(x.pagamento)) return x;
+  let lista;
+  try { lista = await pagamentosDoPedido(config, x.codigo); } catch { return x; }
+  if (!lista.length) return x;
+  const aprovado = lista.find((q) => q.status === 'approved' && centavos(q.valor) === centavos(x.total));
+  const ref = aprovado ?? lista[0];
+  await pool.query('UPDATE painel.pz_pedidos SET pago = $2, mp_status = $3, mp_payment_id = $4 WHERE id = $1', [x.id, Boolean(aprovado), ref.status, ref.id]);
+  return { ...x, pago: Boolean(aprovado), mp_status: ref.status };
+}
+
+export async function statusPublico(pool, config, loja, codigo) {
+  const r = await pool.query('SELECT id, codigo, status, pago, total, pagamento, tipo, mp_status, mp_checkout_url FROM painel.pz_pedidos WHERE loja_id = $1 AND codigo = $2', [loja.id, String(codigo).toUpperCase().slice(0, 12)]);
   if (!r.rowCount) throw new ErroHttp(404, 'Pedido não encontrado.');
+  const x = await conferirMp(pool, config, r.rows[0]);
+  const aberto = x.pagamento === 'MP' && !x.pago && x.status !== 'CANCELADO';
+  return { codigo: x.codigo, status: x.status, pago: x.pago, total: Number(x.total), pagamento: x.pagamento, tipo: x.tipo, mpStatus: x.mp_status ?? null, checkoutUrl: aberto ? x.mp_checkout_url : null };
+}
+
+// pagamento recusado/expirado: gera um link novo para o mesmo pedido (só pedido do Mercado Pago, não pago e não cancelado)
+export async function refazerLinkMp(pool, config, loja, codigo) {
+  const r = await pool.query('SELECT id, codigo, status, pago, pagamento, itens, taxa_entrega, total FROM painel.pz_pedidos WHERE loja_id = $1 AND codigo = $2', [loja.id, String(codigo).toUpperCase().slice(0, 12)]);
   const x = r.rows[0];
-  return { codigo: x.codigo, status: x.status, pago: x.pago, total: Number(x.total), pagamento: x.pagamento, tipo: x.tipo };
+  if (!x) throw new ErroHttp(404, 'Pedido não encontrado.');
+  if (x.pagamento !== 'MP' || x.pago || x.status === 'CANCELADO') throw new ErroHttp(409, 'Este pedido não aceita um novo pagamento.');
+  const nome = (await pool.query('SELECT nome FROM painel.pz_config WHERE loja_id = $1', [loja.id])).rows[0]?.nome;
+  const url = await gerarLinkMp(pool, config, x.id, x.codigo, x.itens, centavos(x.taxa_entrega), nome);
+  return { checkoutUrl: url };
 }
 
 // Aviso do Mercado Pago: confere o pagamento direto na API e só então marca como pago
 export async function receberAvisoMp(pool, config, idPagamento) {
   const id = String(idPagamento ?? '');
   if (!/^\d{1,20}$/.test(id) || !pixDisponivel(config)) return { ok: true };
-  const pg = await consultarPagamento(config, id);
+  // pagamento que o Mercado Pago não conhece (como o aviso de teste) ou falha passageira: responde 200 mesmo assim,
+  // porque a tela do pedido também confere o pagamento por conta própria
+  let pg;
+  try { pg = await consultarPagamento(config, id); } catch { return { ok: true }; }
   if (pg.status !== 'approved' || !pg.referencia) return { ok: true };
   await pool.query(
-    `UPDATE painel.pz_pedidos SET pago = true, mp_payment_id = $2
-     WHERE codigo = $1 AND pagamento = 'PIX' AND total = $3::numeric`,
+    `UPDATE painel.pz_pedidos SET pago = true, mp_payment_id = $2, mp_status = 'approved'
+     WHERE codigo = $1 AND pagamento IN ('PIX', 'MP') AND total = $3::numeric`,
     [pg.referencia, pg.id, emReais(centavos(pg.valor))]);
   return { ok: true };
 }

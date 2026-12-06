@@ -46,13 +46,13 @@ export function PedidosOnline({ podeAgir }) {
           {p.observacao && <p className="mt-1 text-sm italic">Obs.: {p.observacao}</p>}
           <p className="mt-2 text-sm">
             Total <b>{moeda(p.total)}</b> (itens {moeda(p.subtotal)} + entrega {moeda(p.taxaEntrega)}) ·{' '}
-            {p.pagamento === 'PIX' ? 'Pix' : p.pagamento === 'DINHEIRO' ? `Dinheiro${p.trocoPara ? `, troco para ${moeda(p.trocoPara)}` : ''}` : 'Cartão'} ·{' '}
+            {p.pagamento === 'MP' ? `Mercado Pago${p.mpStatus ? ` (${p.mpStatus})` : ' (aguardando pagamento)'}` : p.pagamento === 'PIX' ? 'Pix' : p.pagamento === 'DINHEIRO' ? `Dinheiro${p.trocoPara ? `, troco para ${moeda(p.trocoPara)}` : ''}` : 'Cartão'} ·{' '}
             <b className={p.pago ? 'text-emerald-700' : 'text-amber-700'}>{p.pago ? 'pago' : 'não pago'}</b>
           </p>
           {podeAgir && (
             <div className="mt-3 flex flex-wrap gap-2">
               {PROXIMO[p.status] && <button type="button" className={botao} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/status`, { status: PROXIMO[p.status][0] })}>{PROXIMO[p.status][1]}</button>}
-              {!p.pago && p.status !== 'CANCELADO' && p.pagamento !== 'PIX' && <button type="button" className={secundario} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/pago`)}>Marcar como pago</button>}
+              {!p.pago && p.status !== 'CANCELADO' && !['PIX', 'MP'].includes(p.pagamento) && <button type="button" className={secundario} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/pago`)}>Marcar como pago</button>}
               {['NOVO', 'EM_PREPARO'].includes(p.status) && <button type="button" className={secundario} onClick={() => { if (window.confirm('Cancelar este pedido?')) agir(`/api/painel/pizzaria/pedidos/${p.id}/status`, { status: 'CANCELADO' }); }}>Cancelar</button>}
             </div>
           )}
@@ -211,9 +211,9 @@ function Config({ d, recarregar, podeAgir }) {
         </div>
         <div className="grid gap-1 sm:grid-cols-2">
           {marca('entrega', 'Aceitar entrega')}{marca('retirada', 'Aceitar retirada na loja')}
-          {marca('pagPix', 'Pix online (Mercado Pago)')}{marca('pagDinheiro', 'Dinheiro')}{marca('pagCartao', 'Cartão na entrega/retirada')}
+          {marca('pagMp', 'Mercado Pago (cartão, Pix e saldo)')}{marca('pagPix', 'Pix direto (QR na própria página)')}{marca('pagDinheiro', 'Dinheiro')}{marca('pagCartao', 'Cartão na entrega/retirada')}
         </div>
-        <p className="text-xs text-slate-500">O Pix online só aparece para o cliente quando a chave do Mercado Pago está configurada no servidor.</p>
+        <p className="text-xs text-slate-500">As opções do Mercado Pago só aparecem para o cliente quando a chave do Mercado Pago está configurada no servidor.</p>
         {podeAgir && <button type="button" className={botao} onClick={salvar}>Salvar</button>}
         <p className="text-sm">Página dos clientes: <a className="text-marca-escuro underline" href="/pizza" target="_blank" rel="noreferrer">{window.location.origin}/pizza</a></p>
       </div>

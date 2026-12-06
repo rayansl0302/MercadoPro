@@ -123,6 +123,18 @@ function Acompanhar({ resposta, tipo, aoNovo }) {
   const final = cancelado || st?.status === 'ENTREGUE';
   useEffect(() => { if (final) limpar('nsp_pedido'); }, [final]);
   const pagoPix = resposta.pagamento === 'PIX' && st?.pago;
+  const [erroPg, setErroPg] = useState('');
+  const recusado = ['rejected', 'cancelled'].includes(st?.mpStatus);
+  const emAnalise = ['pending', 'in_process', 'in_mediation', 'authorized'].includes(st?.mpStatus);
+  // abre a página de pagamento do Mercado Pago (link novo se o anterior foi recusado ou venceu)
+  const pagar = async () => {
+    setErroPg('');
+    try {
+      let url = st?.checkoutUrl ?? resposta.checkoutUrl;
+      if (recusado || !url) url = (await api.post(`/api/publico/pizza/pedido/${resposta.codigo}/pagar`)).checkoutUrl;
+      window.location.href = url;
+    } catch (e) { setErroPg(e.message); }
+  };
   const copiar = async () => { try { await navigator.clipboard.writeText(resposta.pix.copiaECola); setCopiado(true); setTimeout(() => setCopiado(false), 2500); } catch { /* copie manualmente */ } };
   return (
     <div className="mx-auto min-h-screen max-w-md bg-nsp-creme">
@@ -150,6 +162,21 @@ function Acompanhar({ resposta, tipo, aoNovo }) {
           </ol>
         )}
 
+        {resposta.pagamento === 'MP' && !cancelado && (
+          <div className="rounded-2xl bg-white p-5 text-center shadow-sm ring-1 ring-black/5">
+            {st?.pago ? <p className="flex items-center justify-center gap-2 font-semibold text-emerald-700"><Icone nome="check" /> Pagamento aprovado. Obrigado!</p> : (
+              <>
+                <Icone nome="cartao" className="mx-auto h-8 w-8 text-nsp" />
+                <p className="mt-1 font-semibold">{recusado ? 'Pagamento não aprovado' : emAnalise ? 'Pagamento em análise' : 'Falta pagar'}</p>
+                <p className="mt-1 text-sm text-slate-500">
+                  {recusado ? 'O Mercado Pago não aprovou. Você pode tentar de novo com outro cartão ou pelo Pix.' : emAnalise ? 'Assim que o Mercado Pago confirmar, esta tela atualiza sozinha.' : 'Pague com cartão, Pix ou saldo do Mercado Pago, em ambiente seguro.'}
+                </p>
+                <button type="button" onClick={pagar} className="mt-3 w-full rounded-xl bg-nsp py-3 font-semibold text-white active:scale-[0.99]">{recusado ? 'Tentar de novo' : emAnalise ? 'Ver pagamento' : 'Pagar agora'}</button>
+                {erroPg && <p role="alert" className="mt-2 text-sm text-red-700">{erroPg}</p>}
+              </>
+            )}
+          </div>
+        )}
         {resposta.pagamento === 'PIX' && !cancelado && (
           <div className="rounded-2xl bg-white p-5 text-center shadow-sm ring-1 ring-black/5">
             {pagoPix ? <p className="flex items-center justify-center gap-2 font-semibold text-emerald-700"><Icone nome="check" /> Pix recebido. Obrigado!</p> : (
@@ -163,7 +190,7 @@ function Acompanhar({ resposta, tipo, aoNovo }) {
             )}
           </div>
         )}
-        {resposta.pagamento !== 'PIX' && !cancelado && (
+        {!['PIX', 'MP'].includes(resposta.pagamento) && !cancelado && (
           <p className="rounded-2xl bg-white p-4 text-center text-sm text-slate-600 shadow-sm ring-1 ring-black/5">
             Pagamento {resposta.pagamento === 'DINHEIRO' ? 'em dinheiro' : 'no cartão'} {tipo === 'ENTREGA' ? 'na entrega' : 'na retirada'}.
           </p>
@@ -297,7 +324,7 @@ function Folha({ item, c, aoAdicionar, aoFechar }) {
 }
 
 // ------------------------------------------------------------------ página
-const FORMAS = { PIX: ['Pix', 'Pague agora, confirmação na hora', 'pix'], DINHEIRO: ['Dinheiro', 'Pague quando receber', 'dinheiro'], CARTAO: ['Cartão', 'Débito ou crédito na máquina', 'cartao'] };
+const FORMAS = { MP: ['Mercado Pago', 'Cartão, Pix ou saldo, em ambiente seguro', 'cartao'], PIX: ['Pix', 'Pague agora, confirmação na hora', 'pix'], DINHEIRO: ['Dinheiro', 'Pague quando receber', 'dinheiro'], CARTAO: ['Cartão', 'Débito ou crédito na máquina', 'cartao'] };
 
 export default function Pedido() {
   const [c, setC] = useState(null);
@@ -315,6 +342,16 @@ export default function Pedido() {
   const refs = useRef({});
 
   useEffect(() => { document.title = 'NSP Comercial de Alimentos — Peça online'; }, []);
+  useEffect(() => {
+    const codigo = new URLSearchParams(window.location.search).get('pedido');
+    if (!codigo) return;
+    api.get(`/api/publico/pizza/pedido/${encodeURIComponent(codigo)}`).then((st) => {
+      const salvo = ler('nsp_pedido', null);
+      const r = { ...(salvo?.codigo === st.codigo ? salvo : {}), codigo: st.codigo, total: st.total, pagamento: st.pagamento, tipo: st.tipo };
+      guardar('nsp_pedido', r);
+      setResposta(r);
+    }).catch(() => {}).finally(() => window.history.replaceState(null, '', '/pizza'));
+  }, []);
   useEffect(() => { api.get('/api/publico/pizza/cardapio').then(setC).catch((e) => setErroCarga(e.message)); }, []);
   useEffect(() => { guardar('nsp_carrinho2', carrinho); }, [carrinho]);
   useEffect(() => {
@@ -322,7 +359,7 @@ export default function Pedido() {
     setF((x) => ({
       ...x,
       tipo: x.tipo === 'ENTREGA' && !c.entrega ? 'RETIRADA' : x.tipo === 'RETIRADA' && !c.retirada ? 'ENTREGA' : x.tipo,
-      pagamento: x.pagamento || (c.pagamentos.pix ? 'PIX' : c.pagamentos.dinheiro ? 'DINHEIRO' : 'CARTAO'),
+      pagamento: x.pagamento || (c.pagamentos.mp ? 'MP' : c.pagamentos.pix ? 'PIX' : c.pagamentos.dinheiro ? 'DINHEIRO' : 'CARTAO'),
     }));
     // tira da sacola o que saiu do cardápio ou não cabe mais no tamanho, e atualiza os preços
     setCarrinho((cs) => cs.filter((i) => (i.tipo === 'pizza'
@@ -385,7 +422,9 @@ export default function Pedido() {
       guardar('nsp_cliente', { nome: f.nome, telefone: f.telefone, endereco: f.endereco, bairroId: f.bairroId });
       const completo = { ...r, tipo: f.tipo };
       guardar('nsp_pedido', completo);
-      setResposta(completo); setCarrinho([]); setTela('cardapio');
+      setCarrinho([]);
+      if (r.checkoutUrl) { window.location.href = r.checkoutUrl; return; }
+      setResposta(completo); setTela('cardapio');
     } catch (x) { setErro(x.message); } finally { setEnviando(false); }
   };
 
@@ -479,7 +518,7 @@ export default function Pedido() {
               {Object.entries(FORMAS).filter(([k]) => c.pagamentos[k.toLowerCase()]).map(([k, [nome, dica, icone]]) => (
                 <button key={k} type="button" role="radio" aria-checked={f.pagamento === k} onClick={() => setF({ ...f, pagamento: k })}
                   className={`flex w-full items-center justify-between rounded-xl border-2 px-4 py-3 text-left ${f.pagamento === k ? 'border-nsp bg-nsp-claro' : 'border-slate-200'}`}>
-                  <span className="flex items-center gap-3"><Icone nome={icone} className="h-6 w-6 text-nsp" /><span><span className="block font-semibold">{nome}{k !== 'PIX' ? (f.tipo === 'ENTREGA' ? ' na entrega' : ' na retirada') : ''}</span><span className="text-xs text-slate-500">{dica}</span></span></span>
+                  <span className="flex items-center gap-3"><Icone nome={icone} className="h-6 w-6 text-nsp" /><span><span className="block font-semibold">{nome}{!['PIX', 'MP'].includes(k) ? (f.tipo === 'ENTREGA' ? ' na entrega' : ' na retirada') : ''}</span><span className="text-xs text-slate-500">{dica}</span></span></span>
                   <span className={`h-5 w-5 rounded-full border-2 ${f.pagamento === k ? 'border-nsp bg-nsp' : 'border-slate-300'}`} />
                 </button>
               ))}
@@ -513,7 +552,7 @@ export default function Pedido() {
         </div>
         <div className="fixed inset-x-0 bottom-0 border-t border-slate-200 bg-white p-3">
           <button disabled={enviando || !c.aberta} className="mx-auto block h-12 w-full max-w-lg rounded-xl bg-nsp text-base font-bold text-white disabled:opacity-50 active:scale-[0.99]">
-            {!c.aberta ? 'Loja fechada' : enviando ? 'Enviando…' : f.pagamento === 'PIX' ? `Confirmar e gerar Pix · ${moeda(total)}` : `Confirmar pedido · ${moeda(total)}`}
+            {!c.aberta ? 'Loja fechada' : enviando ? 'Enviando…' : f.pagamento === 'MP' ? `Ir para o pagamento · ${moeda(total)}` : f.pagamento === 'PIX' ? `Confirmar e gerar Pix · ${moeda(total)}` : `Confirmar pedido · ${moeda(total)}`}
           </button>
         </div>
       </form>
