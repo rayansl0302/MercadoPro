@@ -1,4 +1,5 @@
 #include "pedidoaplicador.h"
+#include "../services/cliente_service.h"
 #include "../services/contaspagar_service.h"
 #include "../services/empresa_service.h"
 #include "../services/sessao_service.h"
@@ -47,6 +48,8 @@ ResultadoPedido PedidoAplicador::aplicar(const QJsonObject &pedido)
         return editarConta(payload, origem);
     if (tipo == QLatin1String("CONTA_PAGAR_CANCELAR"))
         return cancelarConta(payload, origem);
+    if (tipo == QLatin1String("CLIENTE_CADASTRAR"))
+        return cadastrarCliente(payload, origem);
     return resultado("RECUSADO", QStringLiteral("Tipo de pedido desconhecido: %1.").arg(tipo));
 }
 
@@ -157,4 +160,38 @@ ResultadoPedido PedidoAplicador::lancarConta(const QJsonObject &p, const QString
     if (!r.ok)
         return resultado("RECUSADO", r.msg);
     return resultado("APLICADO", r.msg, QJsonObject{{"contaId", double(r.id)}, {"parcelas", r.quantidade}});
+}
+
+// Cliente que fez pedido pela página online entra no cadastro da loja (mesmas regras da tela de clientes).
+// Se já existe alguém com o mesmo nome, o cadastro entra com os 4 últimos dígitos do telefone para não confundir.
+ResultadoPedido PedidoAplicador::cadastrarCliente(const QJsonObject &p, const QString &origem)
+{
+    Cliente_service servico;
+    ClienteDTO c;
+    c.nome = p.value("nome").toString().simplified();
+    QString fone;
+    for (const QChar &ch : p.value("telefone").toString())
+        if (ch.isDigit())
+            fone.append(ch);
+    c.telefone = fone;
+    c.endereco = p.value("endereco").toString().simplified();
+    c.bairro = p.value("bairro").toString().simplified();
+    c.ehPf = true;
+    c.indIeDest = 0;   // não contribuinte
+    if (c.nome.isEmpty())
+        return resultado("RECUSADO", "Pedido de cadastro sem nome.");
+    if (c.telefone.length() < 10)
+        c.telefone.clear();
+
+    auto r = servico.inserirCliente(c);
+    if (!r.ok && r.erro == ClienteErro::InsercaoInvalida && !c.telefone.isEmpty()) {
+        c.nome = QStringLiteral("%1 (%2)").arg(c.nome, c.telefone.right(4));
+        r = servico.inserirCliente(c);
+    }
+    if (!r.ok)
+        return resultado("RECUSADO", r.msg);
+    Sessao_service::instancia()->registrarAcao(
+        QStringLiteral("CLIENTE_CADASTRADO_PAINEL"),
+        QStringLiteral("[%1] Cliente %2 cadastrado pelo pedido online").arg(origem, c.nome));
+    return resultado("APLICADO", QStringLiteral("Cliente cadastrado."));
 }

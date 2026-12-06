@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { z } from 'zod';
 import { ErroHttp } from './ciclo.js';
 import { transacao } from './db.js';
+import { criarPedido } from './pedidos.js';
 import { consultarPagamento, criarPix, pixDisponivel } from './mercadopago.js';
 
 // Pizzaria online: cadastro (só no painel) e página pública de pedidos. Os preços são SEMPRE recalculados aqui,
@@ -201,6 +202,25 @@ const esqPedido = z.object({
   })).min(1).max(40),
 });
 
+// Quem pede pela página entra no cadastro de clientes da loja: o painel não grava no banco da loja, então
+// pede o cadastro pela fila de pedidos (a loja aplica pelo serviço de clientes). Só pede se o telefone ainda não
+// consta nos clientes que a loja já enviou, e só uma vez por telefone. Falhar aqui nunca derruba o pedido da pizza.
+async function cadastrarClienteNaLoja(pool, config, loja, { nome, telefone, endereco, bairro }) {
+  try {
+    const ja = await pool.query(
+      `SELECT 1 FROM espelho.clientes WHERE loja_id = $1
+         AND (regexp_replace(coalesce(telefone, ''), '\\D', '', 'g') = $2 OR regexp_replace(coalesce(whatsapp, ''), '\\D', '', 'g') = $2) LIMIT 1`,
+      [loja.id, telefone]);
+    if (ja.rowCount) return;
+    await criarPedido(pool, config, {
+      loja, usuario: { id: null, nome: 'Pedido online (página de pedidos)' }, tipo: 'CLIENTE_CADASTRAR',
+      payload: { nome, telefone, endereco, bairro }, chave: `cliente-online-${telefone}`,
+    });
+  } catch (e) {
+    console.error('Cadastro do cliente do pedido online falhou:', e?.message ?? e);
+  }
+}
+
 export async function criarPedidoPublico(pool, config, loja, corpo) {
   const p = esqPedido.parse(corpo);
   const cfgR = await pool.query('SELECT * FROM painel.pz_config WHERE loja_id = $1', [loja.id]);
@@ -254,6 +274,8 @@ export async function criarPedidoPublico(pool, config, loja, corpo) {
     }
   }
   if (!pedido) throw new ErroHttp(500, 'Não foi possível registrar o pedido. Tente de novo.');
+
+  await cadastrarClienteNaLoja(pool, config, loja, { nome: p.nome, telefone: p.telefone, endereco: p.tipo === 'ENTREGA' ? p.endereco : '', bairro });
 
   const resposta = { codigo: pedido.codigo, total: totalC / 100, pagamento: p.pagamento };
   if (p.pagamento === 'PIX') {

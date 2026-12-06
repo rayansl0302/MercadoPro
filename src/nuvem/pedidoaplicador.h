@@ -21,6 +21,7 @@ struct ResultadoPedido {
 //  CONTA_PAGAR_EDITAR : payload { contaId, descricao, fornecedor, categoria, documento, observacao, valor,
 //                                 vencimento("yyyy-MM-dd") }   (conta paga: só os textos mudam)
 //  CONTA_PAGAR_CANCELAR : payload { contaId, motivo }          (só conta em aberto)
+//  CLIENTE_CADASTRAR  : payload { nome, telefone(só dígitos), endereco, bairro }   (cliente que pediu pela página online)
 class PedidoAplicador
 {
 public:
@@ -31,6 +32,7 @@ private:
     ResultadoPedido cancelarConta(const QJsonObject &payload, const QString &origem);
     ResultadoPedido baixarConta(const QJsonObject &payload, const QString &origem);
     ResultadoPedido lancarConta(const QJsonObject &payload, const QString &origem);
+    ResultadoPedido cadastrarCliente(const QJsonObject &payload, const QString &origem);
 };
 
 #endif // PEDIDOAPLICADOR_H

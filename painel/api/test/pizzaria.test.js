@@ -77,6 +77,21 @@ describe('pizzaria online', () => {
     expect(lista[0].itens[0]).toMatchObject({ nome: 'Calabresa', tamanho: 'Grande', qtd: 2, preco: 55.5 });
   });
 
+  it('quem pede entra na fila de cadastro de clientes da loja, uma vez por telefone', async () => {
+    const c = await montarCardapio();
+    const post = (extra = {}) => app.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: pedidoBase(c, extra) });
+    expect((await post()).statusCode).toBe(200);
+    expect((await post()).statusCode).toBe(200);   // mesmo telefone: não duplica
+    const fila = await pool.query("SELECT tipo, payload, solicitante_nome FROM painel.pedidos WHERE tipo = 'CLIENTE_CADASTRAR'");
+    expect(fila.rowCount).toBe(1);
+    expect(fila.rows[0].payload).toEqual({ nome: 'Ana', telefone: '77999991234', endereco: 'Rua A, 10', bairro: 'Centro' });
+    // cliente que a loja já tem (mesmo telefone, com máscara) não é pedido de novo
+    const lojaId = (await pool.query('SELECT id FROM painel.lojas LIMIT 1')).rows[0].id;
+    await pool.query("INSERT INTO espelho.clientes (loja_id, id, nome, telefone) VALUES ($1, 5, 'Bia', '(77) 98888-0000')", [lojaId]);
+    await post({ nome: 'Bia', telefone: '77988880000' });
+    expect((await pool.query("SELECT 1 FROM painel.pedidos WHERE tipo = 'CLIENTE_CADASTRAR'")).rowCount).toBe(1);
+  });
+
   it('recusa pedido inválido (loja fechada, sem tamanho, mínimo, bairro, troco, Pix desligado)', async () => {
     const c = await montarCardapio();
     const post = (p) => app.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: p });

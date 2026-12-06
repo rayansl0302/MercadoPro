@@ -40,6 +40,13 @@ const esquemas = {
     valor: dinheiro,
     vencimento: data,
   }),
+  // cliente que pediu pela página online (a loja aplica pelo serviço de clientes do sistema)
+  CLIENTE_CADASTRAR: z.object({
+    nome: z.string().trim().min(2).max(100),
+    telefone: z.string().regex(/^\d{10,11}$/),
+    endereco: z.string().trim().max(200).optional().default(''),
+    bairro: z.string().trim().max(80).optional().default(''),
+  }),
   CONTA_PAGAR_CANCELAR: z.object({
     contaId: z.number().int().positive(),
     motivo: z.string().trim().min(3, 'Informe o motivo (mínimo 3 letras)').max(300),

@@ -17,6 +17,24 @@ const mascaraTelefone = (v) => {
 };
 const semAcento = (t) => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
+// ------------------------------------------------------------------ ícones (traço, herdam a cor do texto)
+const CAMINHOS = {
+  check: <path d="M20 6 9 17l-5-5" />,
+  fechar: <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>,
+  voltar: <><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></>,
+  lixeira: <><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /></>,
+  relogio: <><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></>,
+  entrega: <><circle cx="18.5" cy="17.5" r="3.5" /><circle cx="5.5" cy="17.5" r="3.5" /><circle cx="15" cy="5" r="1" /><path d="M12 17.5V14l-3-3 4-3 2 3h2" /></>,
+  loja: <><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7" /><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" /><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4" /><path d="M2 7h20" /></>,
+  pix: <><rect x="3" y="3" width="5" height="5" /><rect x="16" y="3" width="5" height="5" /><rect x="3" y="16" width="5" height="5" /><path d="M21 16h-3a2 2 0 0 0-2 2v3" /><path d="M12 7v3a2 2 0 0 1-2 2H7" /><path d="M12 3h.01" /><path d="M12 16v.01" /><path d="M16 12h1" /><path d="M21 12v.01" /></>,
+  dinheiro: <><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2" /><path d="M6 12h.01" /><path d="M18 12h.01" /></>,
+  cartao: <><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /></>,
+  busca: <><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>,
+};
+function Icone({ nome, className = 'h-5 w-5' }) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">{CAMINHOS[nome]}</svg>;
+}
+
 // ------------------------------------------------------------------ ilustrações (provisórias, até entrarem as fotos reais)
 const COBERTURAS = [
   [/calabresa/, ['#b3392f', '#8e2a22'], 'rodelas'],
@@ -123,7 +141,7 @@ function Acompanhar({ resposta, tipo, aoNovo }) {
             {etapas.map(([s, nome], i) => (
               <li key={s} className="flex gap-3">
                 <div className="flex flex-col items-center">
-                  <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${i < atual ? 'bg-emerald-500 text-white' : i === atual ? 'bg-nsp text-white ring-4 ring-nsp-claro' : 'bg-slate-200 text-slate-500'}`}>{i < atual ? '✓' : i + 1}</span>
+                  <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${i < atual ? 'bg-emerald-500 text-white' : i === atual ? 'bg-nsp text-white ring-4 ring-nsp-claro' : 'bg-slate-200 text-slate-500'}`}>{i < atual ? <Icone nome="check" className="h-4 w-4" /> : i + 1}</span>
                   {i < etapas.length - 1 && <span className={`my-1 w-0.5 flex-1 ${i < atual ? 'bg-emerald-400' : 'bg-slate-200'}`} style={{ minHeight: 22 }} />}
                 </div>
                 <p className={`pb-4 pt-0.5 text-sm ${i === atual ? 'font-semibold text-slate-900' : i < atual ? 'text-slate-600' : 'text-slate-400'}`}>{nome}</p>
@@ -134,7 +152,7 @@ function Acompanhar({ resposta, tipo, aoNovo }) {
 
         {resposta.pagamento === 'PIX' && !cancelado && (
           <div className="rounded-2xl bg-white p-5 text-center shadow-sm ring-1 ring-black/5">
-            {pagoPix ? <p className="font-semibold text-emerald-700">✓ Pix recebido. Obrigado!</p> : (
+            {pagoPix ? <p className="flex items-center justify-center gap-2 font-semibold text-emerald-700"><Icone nome="check" /> Pix recebido. Obrigado!</p> : (
               <>
                 <p className="font-semibold">Pague com Pix para confirmar</p>
                 {resposta.pix?.qrBase64 && <img alt="QR Code do Pix" className="mx-auto my-3 h-48 w-48" src={`data:image/png;base64,${resposta.pix.qrBase64}`} />}
@@ -175,7 +193,7 @@ function Folha({ item, c, aoAdicionar, aoFechar }) {
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={aoFechar} role="dialog" aria-modal="true" aria-label={item.nome}>
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
         <div className="relative bg-nsp-creme p-4">
-          <button type="button" onClick={aoFechar} aria-label="Fechar" className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-lg shadow">×</button>
+          <button type="button" onClick={aoFechar} aria-label="Fechar" className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white shadow"><Icone nome="fechar" /></button>
           <Arte tipo={item.tipo} nome={item.nome} className="mx-auto h-40 w-40" />
         </div>
         <div className="space-y-4 p-4">
@@ -217,7 +235,7 @@ function Folha({ item, c, aoAdicionar, aoFechar }) {
 }
 
 // ------------------------------------------------------------------ página
-const FORMAS = { PIX: ['Pix', 'Pague agora, confirmação na hora'], DINHEIRO: ['Dinheiro', 'Pague quando receber'], CARTAO: ['Cartão', 'Débito ou crédito na máquina'] };
+const FORMAS = { PIX: ['Pix', 'Pague agora, confirmação na hora', 'pix'], DINHEIRO: ['Dinheiro', 'Pague quando receber', 'dinheiro'], CARTAO: ['Cartão', 'Débito ou crédito na máquina', 'cartao'] };
 
 export default function Pedido() {
   const [c, setC] = useState(null);
@@ -320,7 +338,7 @@ export default function Pedido() {
     return (
       <form onSubmit={enviar} className="mx-auto min-h-screen max-w-lg bg-nsp-creme pb-32" noValidate>
         <header className="sticky top-0 z-20 flex items-center gap-2 bg-nsp px-3 py-3 text-white">
-          <button type="button" onClick={() => setTela('cardapio')} aria-label="Voltar ao cardápio" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-lg">←</button>
+          <button type="button" onClick={() => setTela('cardapio')} aria-label="Voltar ao cardápio" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15"><Icone nome="voltar" /></button>
           <h1 className="font-bold">Finalizar pedido</h1>
         </header>
         <div className="space-y-4 p-4">
@@ -337,7 +355,7 @@ export default function Pedido() {
                     <p className="text-sm text-slate-600">{moeda(i.preco * i.qtd)}</p>
                   </div>
                   <div className="flex items-center rounded-lg border border-slate-300">
-                    <button type="button" className="h-9 w-9" aria-label={`Diminuir ${i.nome}`} onClick={() => mudarQtd(k, -1)}>{i.qtd === 1 ? '🗑' : '−'}</button>
+                    <button type="button" className="flex h-9 w-9 items-center justify-center" aria-label={i.qtd === 1 ? `Remover ${i.nome}` : `Diminuir ${i.nome}`} onClick={() => mudarQtd(k, -1)}>{i.qtd === 1 ? <Icone nome="lixeira" className="h-4 w-4 text-nsp" /> : '−'}</button>
                     <span className="w-6 text-center text-sm font-semibold">{i.qtd}</span>
                     <button type="button" className="h-9 w-9" aria-label={`Aumentar ${i.nome}`} onClick={() => mudarQtd(k, 1)}>+</button>
                   </div>
@@ -355,8 +373,8 @@ export default function Pedido() {
           <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
             <h2 className="mb-3 font-bold">Como você quer receber?</h2>
             <div className="grid grid-cols-2 gap-2" role="radiogroup">
-              {c.entrega && <button type="button" role="radio" aria-checked={f.tipo === 'ENTREGA'} onClick={() => setF({ ...f, tipo: 'ENTREGA' })} className={`rounded-xl border-2 py-3 text-sm font-semibold ${f.tipo === 'ENTREGA' ? 'border-nsp bg-nsp-claro text-nsp-escuro' : 'border-slate-200'}`}>🛵 Entrega</button>}
-              {c.retirada && <button type="button" role="radio" aria-checked={f.tipo === 'RETIRADA'} onClick={() => setF({ ...f, tipo: 'RETIRADA' })} className={`rounded-xl border-2 py-3 text-sm font-semibold ${f.tipo === 'RETIRADA' ? 'border-nsp bg-nsp-claro text-nsp-escuro' : 'border-slate-200'}`}>🏪 Retirar na loja</button>}
+              {c.entrega && <button type="button" role="radio" aria-checked={f.tipo === 'ENTREGA'} onClick={() => setF({ ...f, tipo: 'ENTREGA' })} className={`flex items-center justify-center gap-2 rounded-xl border-2 py-3 text-sm font-semibold ${f.tipo === 'ENTREGA' ? 'border-nsp bg-nsp-claro text-nsp-escuro' : 'border-slate-200'}`}><Icone nome="entrega" /> Entrega</button>}
+              {c.retirada && <button type="button" role="radio" aria-checked={f.tipo === 'RETIRADA'} onClick={() => setF({ ...f, tipo: 'RETIRADA' })} className={`flex items-center justify-center gap-2 rounded-xl border-2 py-3 text-sm font-semibold ${f.tipo === 'RETIRADA' ? 'border-nsp bg-nsp-claro text-nsp-escuro' : 'border-slate-200'}`}><Icone nome="loja" /> Retirar na loja</button>}
             </div>
             {f.tipo === 'ENTREGA' ? (
               <div className="mt-3 space-y-3">
@@ -389,10 +407,10 @@ export default function Pedido() {
           <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
             <h2 className="mb-3 font-bold">Pagamento</h2>
             <div className="space-y-2" role="radiogroup">
-              {Object.entries(FORMAS).filter(([k]) => c.pagamentos[k.toLowerCase()]).map(([k, [nome, dica]]) => (
+              {Object.entries(FORMAS).filter(([k]) => c.pagamentos[k.toLowerCase()]).map(([k, [nome, dica, icone]]) => (
                 <button key={k} type="button" role="radio" aria-checked={f.pagamento === k} onClick={() => setF({ ...f, pagamento: k })}
                   className={`flex w-full items-center justify-between rounded-xl border-2 px-4 py-3 text-left ${f.pagamento === k ? 'border-nsp bg-nsp-claro' : 'border-slate-200'}`}>
-                  <span><span className="block font-semibold">{nome}{k !== 'PIX' ? (f.tipo === 'ENTREGA' ? ' na entrega' : ' na retirada') : ''}</span><span className="text-xs text-slate-500">{dica}</span></span>
+                  <span className="flex items-center gap-3"><Icone nome={icone} className="h-6 w-6 text-nsp" /><span><span className="block font-semibold">{nome}{k !== 'PIX' ? (f.tipo === 'ENTREGA' ? ' na entrega' : ' na retirada') : ''}</span><span className="text-xs text-slate-500">{dica}</span></span></span>
                   <span className={`h-5 w-5 rounded-full border-2 ${f.pagamento === k ? 'border-nsp bg-nsp' : 'border-slate-300'}`} />
                 </button>
               ))}
@@ -440,8 +458,8 @@ export default function Pedido() {
         <Marca />
         <h1 className="mt-4 text-2xl font-extrabold leading-tight">{c.nome}</h1>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-          <span className={`rounded-full px-3 py-1 font-semibold ${c.aberta ? 'bg-emerald-500' : 'bg-slate-700'}`}>{c.aberta ? '● Aberto agora' : '● Fechado no momento'}</span>
-          {c.tempoEstimado && <span className="rounded-full bg-white/20 px-3 py-1">⏱ {c.tempoEstimado}</span>}
+          <span className={`flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold ${c.aberta ? 'bg-emerald-500' : 'bg-slate-700'}`}><span className="h-2 w-2 rounded-full bg-white" />{c.aberta ? 'Aberto agora' : 'Fechado no momento'}</span>
+          {c.tempoEstimado && <span className="flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1"><Icone nome="relogio" className="h-3.5 w-3.5" />{c.tempoEstimado}</span>}
           {c.pedidoMinimo > 0 && <span className="rounded-full bg-white/20 px-3 py-1">Mínimo {moeda(c.pedidoMinimo)}</span>}
         </div>
         {c.aviso && <p className="mt-3 rounded-lg bg-white/15 p-2 text-sm">{c.aviso}</p>}
