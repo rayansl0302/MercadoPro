@@ -9,6 +9,7 @@ import { cancelarCiclo, concluirCiclo, ErroHttp, iniciarCiclo, receberLote } fro
 import { cancelarPedido, criarPedido, entregarPedidos, listarPedidos, registrarResultado, FORMAS_PAGAMENTO } from './pedidos.js';
 import { registrarRotasConsulta } from './consultas.js';
 import { registrarMcp } from './mcp.js';
+import * as pz from './pizzaria.js';
 import { lerMetas, removerDespesa, salvarConfig, salvarDespesa } from './metas.js';
 import { alterarMinhaSenha, atualizarUsuario, criarUsuario, listarUsuarios, redefinirDoisFatores, redefinirSenha } from './usuarios.js';
 
@@ -195,6 +196,19 @@ export function criarApp({ pool, config }) {
       return salvarConfig(pool, req.loja, req.body ?? {});
     });
 
+    // ---- pizzaria online (cadastro e pedidos): ver = qualquer usuário; mudar = gerente/administrador
+    painel.get('/api/painel/pizzaria', async (req) => { await exigirSessao(req); await lojaUnica(req); return pz.lerAdmin(pool, req.loja); });
+    painel.post('/api/painel/pizzaria/config', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.salvarConfig(pool, req.loja, req.body ?? {}); });
+    painel.post('/api/painel/pizzaria/tamanhos', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.salvarTamanho(pool, req.loja, req.body ?? {}); });
+    painel.post('/api/painel/pizzaria/tamanhos/:id/remover', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.removerTamanho(pool, req.loja, req.params.id); });
+    painel.post('/api/painel/pizzaria/itens', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.salvarItem(pool, req.loja, req.body ?? {}); });
+    painel.post('/api/painel/pizzaria/itens/:id/remover', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.removerItem(pool, req.loja, req.params.id); });
+    painel.post('/api/painel/pizzaria/bairros', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.salvarBairro(pool, req.loja, req.body ?? {}); });
+    painel.post('/api/painel/pizzaria/bairros/:id/remover', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.removerBairro(pool, req.loja, req.params.id); });
+    painel.get('/api/painel/pizzaria/pedidos', async (req) => { await exigirSessao(req); await lojaUnica(req); return pz.listarPedidos(pool, req.loja); });
+    painel.post('/api/painel/pizzaria/pedidos/:id/status', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.mudarStatus(pool, req.loja, req.params.id, (req.body ?? {}).status); });
+    painel.post('/api/painel/pizzaria/pedidos/:id/pago', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.marcarPago(pool, req.loja, req.params.id); });
+
     registrarRotasConsulta(painel, { pool, config, exigirSessao, lojaUnica });
   });
 
@@ -257,6 +271,21 @@ export function criarApp({ pool, config }) {
     const base = Number(x.preco ?? 0);
     const comTaxa = base > 0 && taxa > 0 && taxa < 100 ? base / (1 - taxa / 100) : base;
     return { produto: { id: Number(x.id), descricao: x.descricao, codigoBarras: x.codigo_barras, unidade: x.un_comercial, precoKg: Math.round(comTaxa * 100) / 100, taxaMaquina: taxa } };
+  });
+
+  // ---- pedidos online da pizzaria (/pizza): rota ABERTA de propósito (o cliente não tem login). O cardápio só devolve o que o
+  // cliente precisa ver; o pedido é revalidado e recalculado no servidor; o status só é consultado pelo código sorteado do pedido.
+  const lojaPublica = async () => {
+    const l = await pool.query('SELECT id, nome FROM painel.lojas WHERE ativa ORDER BY id LIMIT 1');
+    if (!l.rowCount) throw new ErroHttp(404, 'Nenhuma loja cadastrada.');
+    return l.rows[0];
+  };
+  app.get('/api/publico/pizza/cardapio', async (req) => { limitarConsultas(req, 120); return pz.cardapioPublico(pool, config, await lojaPublica()); });
+  app.post('/api/publico/pizza/pedido', async (req) => { limitarConsultas(req, 10); return pz.criarPedidoPublico(pool, config, await lojaPublica(), req.body ?? {}); });
+  app.get('/api/publico/pizza/pedido/:codigo', async (req) => { limitarConsultas(req, 120); return pz.statusPublico(pool, await lojaPublica(), req.params.codigo); });
+  app.post('/api/publico/pizza/mp-webhook', async (req) => {
+    const corpo = req.body ?? {};
+    return pz.receberAvisoMp(pool, config, corpo?.data?.id ?? req.query?.['data.id'] ?? req.query?.id);
   });
 
   registrarMcp(app, { pool, config });

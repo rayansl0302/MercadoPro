@@ -1,0 +1,213 @@
+// Pizzaria online (só no painel): pedidos recebidos, cardápio, tamanhos, bairros de entrega e configuração.
+import { useEffect, useState } from 'react';
+import { api, horaBr, moeda } from './api.js';
+import { Secao, Selo } from './ui.jsx';
+
+const campo = 'rounded border border-slate-300 px-3 py-2 text-sm';
+const botao = 'rounded-lg bg-marca px-4 py-2 text-sm font-medium text-white disabled:opacity-50';
+const secundario = 'rounded border border-slate-300 px-3 py-1.5 text-sm hover:bg-slate-50';
+const num = (v) => Number(String(v ?? '').replace(',', '.')) || 0;
+
+function useAdmin() {
+  const [d, setD] = useState(null);
+  const [erro, setErro] = useState('');
+  const recarregar = () => api.get('/api/painel/pizzaria').then(setD).catch((e) => setErro(e.message));
+  useEffect(() => { recarregar(); }, []);
+  return { d, erro, recarregar, setErro };
+}
+const Erro = ({ t }) => (t ? <p className="mb-3 rounded bg-red-50 p-2 text-sm text-red-800">{t}</p> : null);
+
+// ---------------------------------------------------------------- pedidos
+const PROXIMO = { NOVO: ['EM_PREPARO', 'Aceitar e preparar'], EM_PREPARO: ['SAIU', 'Saiu / pronto'], SAIU: ['ENTREGUE', 'Entregue'] };
+const TOM = { NOVO: 'amarelo', EM_PREPARO: 'azul', SAIU: 'azul', ENTREGUE: 'verde', CANCELADO: 'vermelho' };
+const NOME = { NOVO: 'Novo', EM_PREPARO: 'Em preparo', SAIU: 'Saiu', ENTREGUE: 'Entregue', CANCELADO: 'Cancelado' };
+
+export function PedidosOnline({ podeAgir }) {
+  const [lista, setLista] = useState(null);
+  const [erro, setErro] = useState('');
+  const carregar = () => api.get('/api/painel/pizzaria/pedidos').then((r) => setLista(r.pedidos)).catch((e) => setErro(e.message));
+  useEffect(() => { carregar(); const t = setInterval(carregar, 15000); return () => clearInterval(t); }, []);
+  const agir = async (url, corpo = {}) => { setErro(''); try { await api.post(url, corpo); carregar(); } catch (e) { setErro(e.message); } };
+  if (!lista) return <Erro t={erro} />;
+  return (
+    <div className="space-y-3">
+      <Erro t={erro} />
+      {lista.length === 0 && <p className="text-sm text-slate-500">Nenhum pedido ainda. A atualização é automática.</p>}
+      {lista.map((p) => (
+        <div key={p.id} className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold">#{p.codigo} · {p.nome} · {p.telefone}</p>
+            <span className="flex items-center gap-2"><Selo texto={NOME[p.status]} tom={TOM[p.status]} /><span className="text-xs text-slate-500">{horaBr(p.criadoEm)}</span></span>
+          </div>
+          <p className="text-sm text-slate-600">{p.tipo === 'ENTREGA' ? `Entrega: ${p.endereco} — ${p.bairro}` : 'Retirada na loja'}</p>
+          <ul className="mt-2 text-sm">
+            {p.itens.map((i, k) => <li key={k}>{i.qtd}× {i.nome}{i.tamanho ? ` (${i.tamanho})` : ''}{i.obs ? ` — ${i.obs}` : ''}</li>)}
+          </ul>
+          {p.observacao && <p className="mt-1 text-sm italic">Obs.: {p.observacao}</p>}
+          <p className="mt-2 text-sm">
+            Total <b>{moeda(p.total)}</b> (itens {moeda(p.subtotal)} + entrega {moeda(p.taxaEntrega)}) ·{' '}
+            {p.pagamento === 'PIX' ? 'Pix' : p.pagamento === 'DINHEIRO' ? `Dinheiro${p.trocoPara ? `, troco para ${moeda(p.trocoPara)}` : ''}` : 'Cartão'} ·{' '}
+            <b className={p.pago ? 'text-emerald-700' : 'text-amber-700'}>{p.pago ? 'pago' : 'não pago'}</b>
+          </p>
+          {podeAgir && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {PROXIMO[p.status] && <button type="button" className={botao} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/status`, { status: PROXIMO[p.status][0] })}>{PROXIMO[p.status][1]}</button>}
+              {!p.pago && p.status !== 'CANCELADO' && p.pagamento !== 'PIX' && <button type="button" className={secundario} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/pago`)}>Marcar como pago</button>}
+              {['NOVO', 'EM_PREPARO'].includes(p.status) && <button type="button" className={secundario} onClick={() => { if (window.confirm('Cancelar este pedido?')) agir(`/api/painel/pizzaria/pedidos/${p.id}/status`, { status: 'CANCELADO' }); }}>Cancelar</button>}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- cardápio
+function FormItem({ item, tamanhos, aoSalvar, aoCancelar }) {
+  const inicial = item ?? { tipo: 'pizza', nome: '', descricao: '', ordem: 0, ativo: true, precos: [] };
+  const [f, setF] = useState({ ...inicial, precos: Object.fromEntries((inicial.precos ?? []).map((p) => [p.tamanhoId ?? 'u', String(p.preco).replace('.', ',')])) });
+  const [erro, setErro] = useState('');
+  const salvar = async () => {
+    setErro('');
+    const precos = f.tipo === 'pizza'
+      ? tamanhos.filter((t) => t.ativo).map((t) => ({ tamanhoId: t.id, preco: num(f.precos[t.id]) })).filter((p) => p.preco > 0)
+      : [{ tamanhoId: null, preco: num(f.precos.u) }];
+    try {
+      await api.post('/api/painel/pizzaria/itens', { id: item?.id, tipo: f.tipo, nome: f.nome, descricao: f.descricao, ordem: Number(f.ordem) || 0, ativo: f.ativo, precos });
+      aoSalvar();
+    } catch (e) { setErro(e.message); }
+  };
+  const setPreco = (k, v) => setF({ ...f, precos: { ...f.precos, [k]: v } });
+  return (
+    <div className="space-y-2 rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200">
+      <Erro t={erro} />
+      <div className="grid gap-2 sm:grid-cols-3">
+        <select className={campo} value={f.tipo} disabled={Boolean(item)} onChange={(e) => setF({ ...f, tipo: e.target.value })}>
+          <option value="pizza">Pizza</option><option value="bebida">Bebida</option><option value="outro">Outro</option>
+        </select>
+        <input className={`${campo} sm:col-span-2`} placeholder="Nome (ex.: Calabresa)" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} />
+      </div>
+      <input className={`${campo} w-full`} placeholder="Descrição / ingredientes" value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} />
+      {f.tipo === 'pizza' ? (
+        <div className="grid gap-2 sm:grid-cols-3">
+          {tamanhos.filter((t) => t.ativo).map((t) => (
+            <label key={t.id} className="text-xs text-slate-600">{t.nome} (R$)
+              <input className={`${campo} w-full`} inputMode="decimal" value={f.precos[t.id] ?? ''} onChange={(e) => setPreco(t.id, e.target.value)} /></label>
+          ))}
+          {tamanhos.filter((t) => t.ativo).length === 0 && <p className="text-sm text-amber-700">Cadastre os tamanhos primeiro (aba Tamanhos).</p>}
+        </div>
+      ) : (
+        <label className="block text-xs text-slate-600">Preço (R$)<input className={`${campo} block w-40`} inputMode="decimal" value={f.precos.u ?? ''} onChange={(e) => setPreco('u', e.target.value)} /></label>
+      )}
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.ativo} onChange={(e) => setF({ ...f, ativo: e.target.checked })} />Disponível no cardápio</label>
+      <div className="flex gap-2"><button type="button" className={botao} onClick={salvar}>Salvar</button><button type="button" className={secundario} onClick={aoCancelar}>Cancelar</button></div>
+    </div>
+  );
+}
+
+function Cardapio({ d, recarregar, podeAgir }) {
+  const [editando, setEditando] = useState(null);   // null | 'novo' | id
+  const remover = async (i) => { if (window.confirm(`Apagar "${i.nome}"?`)) { await api.post(`/api/painel/pizzaria/itens/${i.id}/remover`); recarregar(); } };
+  const fechar = () => { setEditando(null); recarregar(); };
+  const nomeTam = (id) => d.tamanhos.find((t) => t.id === id)?.nome ?? '';
+  return (
+    <Secao titulo="Cardápio" acao={podeAgir && editando === null ? <button type="button" className={botao} onClick={() => setEditando('novo')}>Novo item</button> : null}>
+      {editando === 'novo' && <div className="mb-3"><FormItem tamanhos={d.tamanhos} aoSalvar={fechar} aoCancelar={() => setEditando(null)} /></div>}
+      <ul className="space-y-2">
+        {d.itens.map((i) => (editando === i.id
+          ? <li key={i.id}><FormItem item={i} tamanhos={d.tamanhos} aoSalvar={fechar} aoCancelar={() => setEditando(null)} /></li>
+          : (
+            <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-sm">
+              <span>
+                <b>{i.nome}</b> <span className="text-slate-500">({i.tipo})</span> {!i.ativo && <Selo texto="indisponível" />}
+                <br /><span className="text-slate-500">{i.descricao}</span>
+                <br />{i.precos.map((p) => `${p.tamanhoId ? `${nomeTam(p.tamanhoId)}: ` : ''}${moeda(p.preco)}`).join(' · ') || 'sem preço'}
+              </span>
+              {podeAgir && <span className="flex gap-2"><button type="button" className={secundario} onClick={() => setEditando(i.id)}>Editar</button><button type="button" className={secundario} onClick={() => remover(i)}>Apagar</button></span>}
+            </li>
+          )))}
+        {d.itens.length === 0 && <li className="text-sm text-slate-500">Nenhum item ainda.</li>}
+      </ul>
+    </Secao>
+  );
+}
+
+// ---------------------------------------------------------------- tamanhos e bairros (mesma tela de lista simples)
+function ListaSimples({ titulo, itens, url, podeAgir, recarregar, comTaxa, dica }) {
+  const [novo, setNovo] = useState({ nome: '', valor: '' });
+  const [erro, setErro] = useState('');
+  const campoValor = comTaxa ? 'taxa' : 'ordem';
+  const salvar = async (x, extra = {}) => {
+    setErro('');
+    try { await api.post(url, { id: x?.id, nome: x ? x.nome : novo.nome, [campoValor]: x ? x[campoValor] : num(novo.valor), ativo: x ? x.ativo : true, ...extra }); if (!x) setNovo({ nome: '', valor: '' }); recarregar(); } catch (e) { setErro(e.message); }
+  };
+  const remover = async (x) => { if (window.confirm(`Apagar "${x.nome}"?`)) { await api.post(`${url}/${x.id}/remover`); recarregar(); } };
+  return (
+    <Secao titulo={titulo}>
+      {dica && <p className="mb-3 text-sm text-slate-500">{dica}</p>}
+      <Erro t={erro} />
+      <ul className="space-y-2">
+        {itens.map((x) => (
+          <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-sm">
+            <span><b>{x.nome}</b> {comTaxa ? `· entrega ${moeda(x.taxa)}` : `· ordem ${x.ordem}`} {!x.ativo && <Selo texto="desativado" />}</span>
+            {podeAgir && <span className="flex gap-2">
+              <button type="button" className={secundario} onClick={() => salvar({ ...x }, { ativo: !x.ativo })}>{x.ativo ? 'Desativar' : 'Ativar'}</button>
+              <button type="button" className={secundario} onClick={() => remover(x)}>Apagar</button>
+            </span>}
+          </li>
+        ))}
+      </ul>
+      {podeAgir && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input className={campo} placeholder="Nome" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} />
+          <input className={`${campo} w-32`} placeholder={comTaxa ? 'Taxa (R$)' : 'Ordem'} inputMode="decimal" value={novo.valor} onChange={(e) => setNovo({ ...novo, valor: e.target.value })} />
+          <button type="button" className={botao} onClick={() => salvar(null)}>Adicionar</button>
+        </div>
+      )}
+    </Secao>
+  );
+}
+
+// ---------------------------------------------------------------- configuração
+function Config({ d, recarregar, podeAgir }) {
+  const [c, setC] = useState({ ...d.config, pedidoMinimo: String(d.config.pedidoMinimo).replace('.', ',') });
+  const [msg, setMsg] = useState('');
+  const [erro, setErro] = useState('');
+  const salvar = async () => {
+    setErro(''); setMsg('');
+    try { await api.post('/api/painel/pizzaria/config', { ...c, pedidoMinimo: num(c.pedidoMinimo) }); setMsg('Salvo.'); recarregar(); } catch (e) { setErro(e.message); }
+  };
+  const marca = (k, rotulo) => <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!podeAgir} checked={c[k]} onChange={(e) => setC({ ...c, [k]: e.target.checked })} />{rotulo}</label>;
+  return (
+    <Secao titulo="Configuração">
+      <Erro t={erro} />
+      {msg && <p className="mb-3 rounded bg-emerald-50 p-2 text-sm text-emerald-900">{msg}</p>}
+      <div className="space-y-3">
+        <label className="flex items-center gap-2 text-base font-medium"><input type="checkbox" disabled={!podeAgir} checked={c.aberta} onChange={(e) => setC({ ...c, aberta: e.target.checked })} />Loja aberta para receber pedidos</label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs text-slate-600">Nome na página<input className={`${campo} w-full`} value={c.nome} onChange={(e) => setC({ ...c, nome: e.target.value })} /></label>
+          <label className="block text-xs text-slate-600">Tempo estimado (ex.: 40 a 60 min)<input className={`${campo} w-full`} value={c.tempoEstimado} onChange={(e) => setC({ ...c, tempoEstimado: e.target.value })} /></label>
+          <label className="block text-xs text-slate-600">Aviso no topo<input className={`${campo} w-full`} value={c.aviso} onChange={(e) => setC({ ...c, aviso: e.target.value })} /></label>
+          <label className="block text-xs text-slate-600">Pedido mínimo (R$)<input className={`${campo} w-full`} inputMode="decimal" value={c.pedidoMinimo} onChange={(e) => setC({ ...c, pedidoMinimo: e.target.value })} /></label>
+        </div>
+        <div className="grid gap-1 sm:grid-cols-2">
+          {marca('entrega', 'Aceitar entrega')}{marca('retirada', 'Aceitar retirada na loja')}
+          {marca('pagPix', 'Pix online (Mercado Pago)')}{marca('pagDinheiro', 'Dinheiro')}{marca('pagCartao', 'Cartão na entrega/retirada')}
+        </div>
+        <p className="text-xs text-slate-500">O Pix online só aparece para o cliente quando a chave do Mercado Pago está configurada no servidor.</p>
+        {podeAgir && <button type="button" className={botao} onClick={salvar}>Salvar</button>}
+        <p className="text-sm">Página dos clientes: <a className="text-marca-escuro underline" href="/pizza" target="_blank" rel="noreferrer">{window.location.origin}/pizza</a></p>
+      </div>
+    </Secao>
+  );
+}
+
+export function Pizzaria({ podeAgir, aba }) {
+  const { d, erro, recarregar } = useAdmin();
+  if (erro) return <Erro t={erro} />;
+  if (!d) return null;
+  if (aba === 'cardapio') return <Cardapio d={d} recarregar={recarregar} podeAgir={podeAgir} />;
+  if (aba === 'tamanhos') return <ListaSimples titulo="Tamanhos das pizzas" itens={d.tamanhos} url="/api/painel/pizzaria/tamanhos" podeAgir={podeAgir} recarregar={recarregar} dica="Ex.: Broto, Média, Grande. Cada pizza tem um preço por tamanho. A ordem define como aparecem." />;
+  if (aba === 'bairros') return <ListaSimples titulo="Bairros de entrega" itens={d.bairros} url="/api/painel/pizzaria/bairros" podeAgir={podeAgir} recarregar={recarregar} comTaxa dica="Cada bairro tem a sua taxa de entrega." />;
+  return <Config d={d} recarregar={recarregar} podeAgir={podeAgir} />;
+}

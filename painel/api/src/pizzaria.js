@@ -1,0 +1,290 @@
+import { randomInt } from 'node:crypto';
+import { z } from 'zod';
+import { ErroHttp } from './ciclo.js';
+import { transacao } from './db.js';
+import { consultarPagamento, criarPix, pixDisponivel } from './mercadopago.js';
+
+// Pizzaria online: cadastro (só no painel) e página pública de pedidos. Os preços são SEMPRE recalculados aqui,
+// a partir do cadastro: nada que o navegador do cliente mande como preço é usado.
+
+const STATUS = ['NOVO', 'EM_PREPARO', 'SAIU', 'ENTREGUE', 'CANCELADO'];
+const reais = z.union([z.number(), z.string()]).transform((v) => Number(String(v).replace(',', '.'))).pipe(z.number().min(0).max(99999));
+const centavos = (v) => Math.round(Number(v) * 100);
+const emReais = (c) => (c / 100).toFixed(2);
+
+const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const novoCodigo = () => Array.from({ length: 6 }, () => ALFABETO[randomInt(ALFABETO.length)]).join('');
+
+// ------------------------------------------------------------------ cadastro (painel)
+
+async function garantirConfig(pool, lojaId) {
+  await pool.query('INSERT INTO painel.pz_config (loja_id) VALUES ($1) ON CONFLICT DO NOTHING', [lojaId]);
+}
+
+const mapConfig = (c) => ({
+  aberta: c.aberta, nome: c.nome, aviso: c.aviso, retirada: c.retirada, entrega: c.entrega,
+  pagPix: c.pag_pix, pagDinheiro: c.pag_dinheiro, pagCartao: c.pag_cartao, pedidoMinimo: Number(c.pedido_minimo), tempoEstimado: c.tempo_estimado,
+});
+
+async function lerCardapio(pool, lojaId, { soAtivos }) {
+  const filtro = soAtivos ? 'AND ativo' : '';
+  const [tam, itens, precos, bairros] = await Promise.all([
+    pool.query(`SELECT id, nome, ordem, ativo FROM painel.pz_tamanhos WHERE loja_id = $1 ${filtro} ORDER BY ordem, id`, [lojaId]),
+    pool.query(`SELECT id, tipo, nome, descricao, ordem, ativo FROM painel.pz_itens WHERE loja_id = $1 ${filtro} ORDER BY tipo = 'pizza' DESC, ordem, nome`, [lojaId]),
+    pool.query('SELECT p.item_id, p.tamanho_id, p.preco FROM painel.pz_precos p JOIN painel.pz_itens i ON i.id = p.item_id WHERE i.loja_id = $1', [lojaId]),
+    pool.query(`SELECT id, nome, taxa, ativo FROM painel.pz_bairros WHERE loja_id = $1 ${filtro} ORDER BY nome`, [lojaId]),
+  ]);
+  const ativos = new Set(tam.rows.map((t) => Number(t.id)));
+  return {
+    tamanhos: tam.rows.map((t) => ({ id: Number(t.id), nome: t.nome, ordem: t.ordem, ativo: t.ativo })),
+    itens: itens.rows.map((i) => ({
+      id: Number(i.id), tipo: i.tipo, nome: i.nome, descricao: i.descricao, ordem: i.ordem, ativo: i.ativo,
+      precos: precos.rows
+        .filter((p) => Number(p.item_id) === Number(i.id) && (p.tamanho_id === null || ativos.has(Number(p.tamanho_id)) || !soAtivos))
+        .map((p) => ({ tamanhoId: p.tamanho_id === null ? null : Number(p.tamanho_id), preco: Number(p.preco) })),
+    })),
+    bairros: bairros.rows.map((b) => ({ id: Number(b.id), nome: b.nome, taxa: Number(b.taxa), ativo: b.ativo })),
+  };
+}
+
+export async function lerAdmin(pool, loja) {
+  await garantirConfig(pool, loja.id);
+  const c = await pool.query('SELECT * FROM painel.pz_config WHERE loja_id = $1', [loja.id]);
+  return { config: mapConfig(c.rows[0]), ...(await lerCardapio(pool, loja.id, { soAtivos: false })) };
+}
+
+const esqConfig = z.object({
+  aberta: z.boolean(), nome: z.string().trim().min(2).max(80), aviso: z.string().trim().max(300), retirada: z.boolean(), entrega: z.boolean(),
+  pagPix: z.boolean(), pagDinheiro: z.boolean(), pagCartao: z.boolean(), pedidoMinimo: reais, tempoEstimado: z.string().trim().max(60),
+});
+export async function salvarConfig(pool, loja, corpo) {
+  const c = esqConfig.parse(corpo);
+  await garantirConfig(pool, loja.id);
+  await pool.query(
+    `UPDATE painel.pz_config SET aberta = $2, nome = $3, aviso = $4, retirada = $5, entrega = $6, pag_pix = $7, pag_dinheiro = $8, pag_cartao = $9,
+       pedido_minimo = $10, tempo_estimado = $11 WHERE loja_id = $1`,
+    [loja.id, c.aberta, c.nome, c.aviso, c.retirada, c.entrega, c.pagPix, c.pagDinheiro, c.pagCartao, c.pedidoMinimo, c.tempoEstimado],
+  );
+  return { ok: true };
+}
+
+const esqTamanho = z.object({ id: z.number().int().positive().optional(), nome: z.string().trim().min(1).max(40), ordem: z.number().int().min(0).max(999).default(0), ativo: z.boolean().default(true) });
+export async function salvarTamanho(pool, loja, corpo) {
+  const t = esqTamanho.parse(corpo);
+  if (t.id) {
+    const r = await pool.query('UPDATE painel.pz_tamanhos SET nome = $3, ordem = $4, ativo = $5 WHERE id = $1 AND loja_id = $2', [t.id, loja.id, t.nome, t.ordem, t.ativo]);
+    if (!r.rowCount) throw new ErroHttp(404, 'Tamanho não encontrado.');
+    return { id: t.id };
+  }
+  const r = await pool.query('INSERT INTO painel.pz_tamanhos (loja_id, nome, ordem, ativo) VALUES ($1, $2, $3, $4) RETURNING id', [loja.id, t.nome, t.ordem, t.ativo]);
+  return { id: Number(r.rows[0].id) };
+}
+export async function removerTamanho(pool, loja, id) {
+  await pool.query('DELETE FROM painel.pz_tamanhos WHERE id = $1 AND loja_id = $2', [Number(id), loja.id]);
+  return { ok: true };
+}
+
+const esqItem = z.object({
+  id: z.number().int().positive().optional(),
+  tipo: z.enum(['pizza', 'bebida', 'outro']),
+  nome: z.string().trim().min(2).max(100),
+  descricao: z.string().trim().max(400).default(''),
+  ordem: z.number().int().min(0).max(999).default(0),
+  ativo: z.boolean().default(true),
+  precos: z.array(z.object({ tamanhoId: z.number().int().positive().nullable(), preco: reais })).max(30),
+});
+export async function salvarItem(pool, loja, corpo) {
+  const i = esqItem.parse(corpo);
+  if (i.tipo === 'pizza' && i.precos.some((p) => p.tamanhoId === null)) throw new ErroHttp(422, 'Pizza tem preço por tamanho.');
+  if (i.tipo !== 'pizza' && (i.precos.length !== 1 || i.precos[0].tamanhoId !== null)) throw new ErroHttp(422, 'Bebida e outros itens têm um preço único.');
+  const precos = i.precos.filter((p) => p.preco > 0);
+  return transacao(pool, async (c) => {
+    if (precos.length) {
+      const t = precos.map((p) => p.tamanhoId).filter((x) => x !== null);
+      if (t.length) {
+        const ok = await c.query('SELECT count(*)::int AS n FROM painel.pz_tamanhos WHERE loja_id = $1 AND id = ANY($2::bigint[])', [loja.id, t]);
+        if (ok.rows[0].n !== new Set(t).size) throw new ErroHttp(422, 'Tamanho inválido.');
+      }
+    }
+    let id = i.id;
+    if (id) {
+      const r = await c.query('UPDATE painel.pz_itens SET tipo = $3, nome = $4, descricao = $5, ordem = $6, ativo = $7 WHERE id = $1 AND loja_id = $2', [id, loja.id, i.tipo, i.nome, i.descricao, i.ordem, i.ativo]);
+      if (!r.rowCount) throw new ErroHttp(404, 'Item não encontrado.');
+      await c.query('DELETE FROM painel.pz_precos WHERE item_id = $1', [id]);
+    } else {
+      const r = await c.query('INSERT INTO painel.pz_itens (loja_id, tipo, nome, descricao, ordem, ativo) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id', [loja.id, i.tipo, i.nome, i.descricao, i.ordem, i.ativo]);
+      id = Number(r.rows[0].id);
+    }
+    for (const p of precos) await c.query('INSERT INTO painel.pz_precos (item_id, tamanho_id, preco) VALUES ($1, $2, $3)', [id, p.tamanhoId, p.preco]);
+    return { id };
+  });
+}
+export async function removerItem(pool, loja, id) {
+  await pool.query('DELETE FROM painel.pz_itens WHERE id = $1 AND loja_id = $2', [Number(id), loja.id]);
+  return { ok: true };
+}
+
+const esqBairro = z.object({ id: z.number().int().positive().optional(), nome: z.string().trim().min(2).max(80), taxa: reais, ativo: z.boolean().default(true) });
+export async function salvarBairro(pool, loja, corpo) {
+  const b = esqBairro.parse(corpo);
+  if (b.id) {
+    const r = await pool.query('UPDATE painel.pz_bairros SET nome = $3, taxa = $4, ativo = $5 WHERE id = $1 AND loja_id = $2', [b.id, loja.id, b.nome, b.taxa, b.ativo]);
+    if (!r.rowCount) throw new ErroHttp(404, 'Bairro não encontrado.');
+    return { id: b.id };
+  }
+  const r = await pool.query('INSERT INTO painel.pz_bairros (loja_id, nome, taxa, ativo) VALUES ($1, $2, $3, $4) RETURNING id', [loja.id, b.nome, b.taxa, b.ativo]);
+  return { id: Number(r.rows[0].id) };
+}
+export async function removerBairro(pool, loja, id) {
+  await pool.query('DELETE FROM painel.pz_bairros WHERE id = $1 AND loja_id = $2', [Number(id), loja.id]);
+  return { ok: true };
+}
+
+const mapPedido = (p) => ({
+  id: Number(p.id), codigo: p.codigo, status: p.status, nome: p.nome, telefone: p.telefone, tipo: p.tipo, endereco: p.endereco, bairro: p.bairro,
+  itens: p.itens, subtotal: Number(p.subtotal), taxaEntrega: Number(p.taxa_entrega), total: Number(p.total), pagamento: p.pagamento,
+  trocoPara: p.troco_para === null ? null : Number(p.troco_para), observacao: p.observacao, pago: p.pago, criadoEm: p.criado_em,
+});
+
+export async function listarPedidos(pool, loja) {
+  // os ativos sempre; dos encerrados, só os das últimas 24 h
+  const r = await pool.query(
+    `SELECT * FROM painel.pz_pedidos WHERE loja_id = $1 AND (status IN ('NOVO','EM_PREPARO','SAIU') OR criado_em > now() - interval '24 hours')
+     ORDER BY criado_em DESC LIMIT 200`, [loja.id]);
+  return { pedidos: r.rows.map(mapPedido) };
+}
+
+export async function mudarStatus(pool, loja, id, status) {
+  const s = z.enum(STATUS).parse(status);
+  const r = await pool.query('UPDATE painel.pz_pedidos SET status = $3 WHERE id = $1 AND loja_id = $2 RETURNING id', [Number(id), loja.id, s]);
+  if (!r.rowCount) throw new ErroHttp(404, 'Pedido não encontrado.');
+  return { ok: true };
+}
+
+// dinheiro/cartão: o gerente confirma o recebimento; Pix é marcado sozinho pelo Mercado Pago
+export async function marcarPago(pool, loja, id) {
+  const r = await pool.query('UPDATE painel.pz_pedidos SET pago = true WHERE id = $1 AND loja_id = $2 RETURNING id', [Number(id), loja.id]);
+  if (!r.rowCount) throw new ErroHttp(404, 'Pedido não encontrado.');
+  return { ok: true };
+}
+
+// ------------------------------------------------------------------ público
+
+export async function cardapioPublico(pool, config, loja) {
+  await garantirConfig(pool, loja.id);
+  const c = await pool.query('SELECT * FROM painel.pz_config WHERE loja_id = $1', [loja.id]);
+  const cfg = mapConfig(c.rows[0]);
+  const cardapio = await lerCardapio(pool, loja.id, { soAtivos: true });
+  return {
+    nome: cfg.nome, aberta: cfg.aberta, aviso: cfg.aviso, retirada: cfg.retirada, entrega: cfg.entrega, pedidoMinimo: cfg.pedidoMinimo, tempoEstimado: cfg.tempoEstimado,
+    pagamentos: { pix: cfg.pagPix && pixDisponivel(config), dinheiro: cfg.pagDinheiro, cartao: cfg.pagCartao },
+    tamanhos: cardapio.tamanhos.map(({ id, nome }) => ({ id, nome })),
+    itens: cardapio.itens.filter((i) => i.precos.length).map(({ id, tipo, nome, descricao, precos }) => ({ id, tipo, nome, descricao, precos })),
+    bairros: cardapio.bairros.map(({ id, nome, taxa }) => ({ id, nome, taxa })),
+  };
+}
+
+const esqPedido = z.object({
+  nome: z.string().trim().min(2).max(100),
+  telefone: z.string().transform((v) => v.replace(/\D/g, '')).pipe(z.string().regex(/^\d{10,11}$/, 'Telefone inválido (com DDD)')),
+  tipo: z.enum(['ENTREGA', 'RETIRADA']),
+  endereco: z.string().trim().max(200).default(''),
+  bairroId: z.number().int().positive().optional(),
+  pagamento: z.enum(['PIX', 'DINHEIRO', 'CARTAO']),
+  trocoPara: reais.optional(),
+  observacao: z.string().trim().max(300).default(''),
+  itens: z.array(z.object({
+    itemId: z.number().int().positive(),
+    tamanhoId: z.number().int().positive().nullable().default(null),
+    qtd: z.number().int().min(1).max(20),
+    obs: z.string().trim().max(150).default(''),
+  })).min(1).max(40),
+});
+
+export async function criarPedidoPublico(pool, config, loja, corpo) {
+  const p = esqPedido.parse(corpo);
+  const cfgR = await pool.query('SELECT * FROM painel.pz_config WHERE loja_id = $1', [loja.id]);
+  const cfg = cfgR.rows[0] ? mapConfig(cfgR.rows[0]) : null;
+  if (!cfg?.aberta) throw new ErroHttp(409, 'A loja não está recebendo pedidos agora.');
+  if (p.tipo === 'ENTREGA' && !cfg.entrega) throw new ErroHttp(422, 'Entrega indisponível. Escolha retirada.');
+  if (p.tipo === 'RETIRADA' && !cfg.retirada) throw new ErroHttp(422, 'Retirada indisponível. Escolha entrega.');
+  if ((p.pagamento === 'PIX' && !(cfg.pagPix && pixDisponivel(config))) || (p.pagamento === 'DINHEIRO' && !cfg.pagDinheiro) || (p.pagamento === 'CARTAO' && !cfg.pagCartao)) {
+    throw new ErroHttp(422, 'Forma de pagamento indisponível.');
+  }
+
+  const cardapio = await lerCardapio(pool, loja.id, { soAtivos: true });
+  const tamanhoPorId = new Map(cardapio.tamanhos.map((t) => [t.id, t]));
+  const itemPorId = new Map(cardapio.itens.map((i) => [i.id, i]));
+  let subtotalC = 0;
+  const itens = p.itens.map((x) => {
+    const item = itemPorId.get(x.itemId);
+    if (!item) throw new ErroHttp(422, 'Um dos itens saiu do cardápio. Atualize a página.');
+    const preco = item.precos.find((pr) => pr.tamanhoId === (item.tipo === 'pizza' ? x.tamanhoId : null));
+    if (!preco) throw new ErroHttp(422, `Escolha um tamanho válido para ${item.nome}.`);
+    subtotalC += centavos(preco.preco) * x.qtd;
+    return { nome: item.nome, tamanho: item.tipo === 'pizza' ? tamanhoPorId.get(x.tamanhoId)?.nome ?? '' : '', qtd: x.qtd, preco: preco.preco, obs: x.obs };
+  });
+  if (centavos(cfg.pedidoMinimo) > subtotalC) throw new ErroHttp(422, `Pedido mínimo: R$ ${cfg.pedidoMinimo.toFixed(2).replace('.', ',')}.`);
+
+  let taxaC = 0;
+  let bairro = '';
+  if (p.tipo === 'ENTREGA') {
+    const b = cardapio.bairros.find((x) => x.id === p.bairroId);
+    if (!b) throw new ErroHttp(422, 'Escolha o bairro da entrega.');
+    if (p.endereco.length < 5) throw new ErroHttp(422, 'Informe o endereço da entrega.');
+    taxaC = centavos(b.taxa);
+    bairro = b.nome;
+  }
+  const totalC = subtotalC + taxaC;
+  if (p.pagamento === 'DINHEIRO' && p.trocoPara !== undefined && p.trocoPara > 0 && centavos(p.trocoPara) < totalC) {
+    throw new ErroHttp(422, 'O valor para troco é menor que o total do pedido.');
+  }
+
+  let pedido;
+  for (let t = 0; t < 5 && !pedido; t += 1) {
+    try {
+      const r = await pool.query(
+        `INSERT INTO painel.pz_pedidos (loja_id, codigo, nome, telefone, tipo, endereco, bairro, itens, subtotal, taxa_entrega, total, pagamento, troco_para, observacao)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14) RETURNING id, codigo`,
+        [loja.id, novoCodigo(), p.nome, p.telefone, p.tipo, p.tipo === 'ENTREGA' ? p.endereco : '', bairro, JSON.stringify(itens), emReais(subtotalC), emReais(taxaC), emReais(totalC),
+          p.pagamento, p.pagamento === 'DINHEIRO' && p.trocoPara > 0 ? p.trocoPara : null, p.observacao]);
+      pedido = r.rows[0];
+    } catch (e) {
+      if (e.code !== '23505') throw e;   // código repetido: sorteia outro
+    }
+  }
+  if (!pedido) throw new ErroHttp(500, 'Não foi possível registrar o pedido. Tente de novo.');
+
+  const resposta = { codigo: pedido.codigo, total: totalC / 100, pagamento: p.pagamento };
+  if (p.pagamento === 'PIX') {
+    try {
+      const pix = await criarPix(config, { codigo: pedido.codigo, valor: emReais(totalC), descricao: `Pedido ${pedido.codigo} - ${cfg.nome}` });
+      await pool.query('UPDATE painel.pz_pedidos SET mp_payment_id = $2 WHERE id = $1', [pedido.id, pix.id]);
+      resposta.pix = { copiaECola: pix.copiaECola, qrBase64: pix.qrBase64 };
+    } catch (e) {
+      await pool.query("UPDATE painel.pz_pedidos SET status = 'CANCELADO' WHERE id = $1", [pedido.id]);
+      throw e instanceof ErroHttp ? new ErroHttp(502, 'Não foi possível gerar o Pix agora. Escolha outra forma de pagamento.') : e;
+    }
+  }
+  return resposta;
+}
+
+export async function statusPublico(pool, loja, codigo) {
+  const r = await pool.query('SELECT codigo, status, pago, total, pagamento, tipo FROM painel.pz_pedidos WHERE loja_id = $1 AND codigo = $2', [loja.id, String(codigo).toUpperCase().slice(0, 12)]);
+  if (!r.rowCount) throw new ErroHttp(404, 'Pedido não encontrado.');
+  const x = r.rows[0];
+  return { codigo: x.codigo, status: x.status, pago: x.pago, total: Number(x.total), pagamento: x.pagamento, tipo: x.tipo };
+}
+
+// Aviso do Mercado Pago: confere o pagamento direto na API e só então marca como pago
+export async function receberAvisoMp(pool, config, idPagamento) {
+  const id = String(idPagamento ?? '');
+  if (!/^\d{1,20}$/.test(id) || !pixDisponivel(config)) return { ok: true };
+  const pg = await consultarPagamento(config, id);
+  if (pg.status !== 'approved' || !pg.referencia) return { ok: true };
+  await pool.query(
+    `UPDATE painel.pz_pedidos SET pago = true, mp_payment_id = $2
+     WHERE codigo = $1 AND pagamento = 'PIX' AND total = $3::numeric`,
+    [pg.referencia, pg.id, emReais(centavos(pg.valor))]);
+  return { ok: true };
+}

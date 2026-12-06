@@ -10,10 +10,12 @@ import { Balanca } from './balanca.jsx';
 import { Metas } from './metas.jsx';
 import { Orcamento } from './orcamento.jsx';
 import { Revenda } from './revenda.jsx';
+import { PedidosOnline, Pizzaria } from './pizzaria.jsx';
+import Pedido from './pedido.jsx';
 
 const MENU = [
   ['geral', 'Início'], ['vendas', 'Vendas'], ['caixas', 'Caixas'], ['pagar', 'Contas a pagar'], ['metas', 'Metas e despesas fixas'], ['receber', 'A receber'],
-  ['estoque', 'Estoque'], ['maisvendidos', 'Mais vendidos'], ['orcamento', 'Orçamento'], ['revenda', 'Revenda'], ['fiscal', 'Fiscal e segurança'], ['loja', 'Loja e pedidos'],
+  ['estoque', 'Estoque'], ['maisvendidos', 'Mais vendidos'], ['orcamento', 'Orçamento'], ['revenda', 'Revenda'], ['pizzaria', 'Pizzaria online'], ['fiscal', 'Fiscal e segurança'], ['loja', 'Loja e pedidos'],
 ];
 
 
@@ -109,6 +111,7 @@ function App() {
     maisvendidos: <MaisVendidos />,
     orcamento: <Orcamento />,
     revenda: <Revenda />,
+    pizzaria: <Agrupada abas={[['p', 'Pedidos', <PedidosOnline podeAgir={podeAgir} />], ['c', 'Cardápio', <Pizzaria aba="cardapio" podeAgir={podeAgir} />], ['t', 'Tamanhos', <Pizzaria aba="tamanhos" podeAgir={podeAgir} />], ['b', 'Bairros', <Pizzaria aba="bairros" podeAgir={podeAgir} />], ['g', 'Configuração', <Pizzaria aba="config" podeAgir={podeAgir} />]]} />,
     fiscal: <Agrupada abas={[['f', 'Notas fiscais', <Fiscal />], ['s', 'Segurança', <Seguranca />]]} />,
     usuarios: <Usuarios eu={usuario} avisar={setAviso} />,
     loja: <Agrupada abas={[['p', 'Pedidos enviados', <Pedidos podeAgir={podeAgir} />], ['s', 'Sincronização', <Sincronizacao />]]} />,
@@ -157,6 +160,7 @@ function App() {
 // /balanca é aberta (sem login): não passa pelo painel autenticado
 const ehBalanca = () => window.location.pathname.replace(/[/]+$/, '') === '/balanca';
 const ehValidade = () => window.location.pathname.replace(/[/]+$/, '') === '/validade';
+const ehPizza = () => window.location.pathname.replace(/[/]+$/, '') === '/pizza';
 function BalancaAberta() {
   return (
     <div className="mx-auto max-w-xl p-4">
@@ -166,4 +170,4 @@ function BalancaAberta() {
   );
 }
 
-createRoot(document.getElementById('raiz')).render(ehBalanca() ? <BalancaAberta /> : ehValidade() ? <Validade /> : <App />);
+createRoot(document.getElementById('raiz')).render(ehBalanca() ? <BalancaAberta /> : ehValidade() ? <Validade /> : ehPizza() ? <Pedido /> : <App />);

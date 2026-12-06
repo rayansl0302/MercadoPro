@@ -27,6 +27,10 @@ export function carregarConfig(env = process.env) {
     lancheMax: inteiro(env.LANCHE_MAX, 500),
     // chave do servidor MCP de produtos para a IA de design (vazia = desligado)
     mcpDesignChave: env.MCP_DESIGN_CHAVE || '',
+    // Pix da pizzaria pelo Mercado Pago (vazio = Pix online desligado); urlPublica recebe o aviso de pagamento
+    mpAccessToken: env.MP_ACCESS_TOKEN || '',
+    mpEmailPadrao: env.MP_EMAIL_PADRAO || 'pedido@atlantica-e.com.br',
+    urlPublica: env.URL_PUBLICA || '',
     pastaWeb: env.PASTA_WEB || '',
     ambiente: env.NODE_ENV || 'development',
   };

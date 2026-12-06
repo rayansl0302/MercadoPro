@@ -1,0 +1,151 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { criarApp } from '../src/app.js';
+import { configTeste, criarLoja, criarUsuario, limpar, prepararBanco } from './ajuda.js';
+
+const H = { 'x-requested-with': 'painel' };
+let pool; let app; let cookie; let pagamentosMp; let chamadasMp;
+
+const fakeMp = async (url, opcoes = {}) => {
+  chamadasMp.push({ url, opcoes });
+  if (opcoes.method === 'POST') {
+    const b = JSON.parse(opcoes.body);
+    return { ok: true, json: async () => ({ id: 777, point_of_interaction: { transaction_data: { qr_code: `PIX-${b.external_reference}`, qr_code_base64: 'QUJD' } } }) };
+  }
+  const id = url.split('/').pop();
+  return { ok: true, json: async () => pagamentosMp[id] };
+};
+
+const painelPost = (url, payload) => app.inject({ method: 'POST', url, headers: { ...H, cookie }, payload });
+const painelGet = (url) => app.inject({ method: 'GET', url, headers: { cookie } });
+
+beforeAll(async () => {
+  ({ pool } = await prepararBanco());
+});
+afterAll(async () => { await pool.end(); });
+
+beforeEach(async () => {
+  await limpar(pool);
+  chamadasMp = [];
+  pagamentosMp = {};
+  app = criarApp({ pool, config: configTeste({ mpAccessToken: 'TESTE', mpFetch: fakeMp }) });
+  await criarLoja(pool);
+  const u = await criarUsuario(pool);
+  const r = await app.inject({ method: 'POST', url: '/api/painel/login', headers: H, payload: { email: u.email, senha: u.senha } });
+  cookie = r.headers['set-cookie'].split(';')[0];
+});
+
+async function montarCardapio() {
+  const med = (await painelPost('/api/painel/pizzaria/tamanhos', { nome: 'Média', ordem: 1 })).json().id;
+  const gra = (await painelPost('/api/painel/pizzaria/tamanhos', { nome: 'Grande', ordem: 2 })).json().id;
+  const pizza = (await painelPost('/api/painel/pizzaria/itens', { tipo: 'pizza', nome: 'Calabresa', precos: [{ tamanhoId: med, preco: 40 }, { tamanhoId: gra, preco: 55.5 }] })).json().id;
+  const refri = (await painelPost('/api/painel/pizzaria/itens', { tipo: 'bebida', nome: 'Refri 2L', precos: [{ tamanhoId: null, preco: 12 }] })).json().id;
+  const bairro = (await painelPost('/api/painel/pizzaria/bairros', { nome: 'Centro', taxa: 6 })).json().id;
+  await painelPost('/api/painel/pizzaria/config', {
+    aberta: true, nome: 'Pizza da Casa', aviso: '', retirada: true, entrega: true, pagPix: true, pagDinheiro: true, pagCartao: true, pedidoMinimo: 30, tempoEstimado: '40 min',
+  });
+  return { med, gra, pizza, refri, bairro };
+}
+
+const pedidoBase = (c, extra = {}) => ({
+  nome: 'Ana', telefone: '(77) 99999-1234', tipo: 'ENTREGA', endereco: 'Rua A, 10', bairroId: c.bairro, pagamento: 'DINHEIRO',
+  itens: [{ itemId: c.pizza, tamanhoId: c.gra, qtd: 2 }, { itemId: c.refri, qtd: 1 }], ...extra,
+});
+
+describe('pizzaria online', () => {
+  it('o cadastro exige login e o cardápio público mostra só o necessário', async () => {
+    expect((await app.inject({ method: 'GET', url: '/api/painel/pizzaria' })).statusCode).toBe(401);
+    const c = await montarCardapio();
+    const r = await app.inject({ method: 'GET', url: '/api/publico/pizza/cardapio' });
+    expect(r.statusCode).toBe(200);
+    const d = r.json();
+    expect(d.aberta).toBe(true);
+    expect(d.itens.map((i) => i.nome)).toEqual(['Calabresa', 'Refri 2L']);
+    expect(d.itens[0].precos).toHaveLength(2);
+    expect(d.pagamentos.pix).toBe(true);
+    expect(d.bairros[0]).toEqual({ id: c.bairro, nome: 'Centro', taxa: 6 });
+    expect(JSON.stringify(d)).not.toMatch(/loja_id|token/i);
+  });
+
+  it('calcula o total no servidor (itens + taxa) e guarda o pedido', async () => {
+    const c = await montarCardapio();
+    const r = await app.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: pedidoBase(c, { trocoPara: 200, preco: 1, total: 1 }) });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().total).toBe(2 * 55.5 + 12 + 6);
+    const lista = (await painelGet('/api/painel/pizzaria/pedidos')).json().pedidos;
+    expect(lista).toHaveLength(1);
+    expect(lista[0]).toMatchObject({ status: 'NOVO', nome: 'Ana', telefone: '77999991234', bairro: 'Centro', taxaEntrega: 6, total: 129, pago: false, trocoPara: 200 });
+    expect(lista[0].itens[0]).toMatchObject({ nome: 'Calabresa', tamanho: 'Grande', qtd: 2, preco: 55.5 });
+  });
+
+  it('recusa pedido inválido (loja fechada, sem tamanho, mínimo, bairro, troco, Pix desligado)', async () => {
+    const c = await montarCardapio();
+    const post = (p) => app.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: p });
+    expect((await post(pedidoBase(c, { itens: [{ itemId: c.pizza, qtd: 1 }] }))).statusCode).toBe(422);          // pizza sem tamanho
+    expect((await post(pedidoBase(c, { itens: [{ itemId: c.refri, qtd: 1 }] }))).json().mensagem).toMatch(/mínimo/i);   // 12 < 30
+    expect((await post(pedidoBase(c, { bairroId: undefined }))).json().mensagem).toMatch(/bairro/i);
+    expect((await post(pedidoBase(c, { trocoPara: 50 }))).json().mensagem).toMatch(/troco/i);
+    expect((await post(pedidoBase(c, { telefone: '123' }))).statusCode).toBe(422);
+    expect((await post(pedidoBase(c, { itens: [{ itemId: 99999, qtd: 1 }] }))).statusCode).toBe(422);
+    await painelPost('/api/painel/pizzaria/config', {
+      aberta: false, nome: 'Pizza da Casa', aviso: '', retirada: true, entrega: true, pagPix: true, pagDinheiro: true, pagCartao: true, pedidoMinimo: 0, tempoEstimado: '',
+    });
+    expect((await post(pedidoBase(c))).statusCode).toBe(409);
+  });
+
+  it('retirada não cobra taxa nem pede endereço', async () => {
+    const c = await montarCardapio();
+    const r = await app.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: pedidoBase(c, { tipo: 'RETIRADA', endereco: '', bairroId: undefined, pagamento: 'CARTAO' }) });
+    expect(r.json().total).toBe(123);
+  });
+
+  it('Pix: cria a cobrança, só marca como pago depois de o Mercado Pago confirmar o mesmo valor', async () => {
+    const c = await montarCardapio();
+    const r = await app.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: pedidoBase(c, { pagamento: 'PIX' }) });
+    expect(r.statusCode).toBe(200);
+    const { codigo, pix } = r.json();
+    expect(pix.copiaECola).toBe(`PIX-${codigo}`);
+    const envio = JSON.parse(chamadasMp[0].opcoes.body);
+    expect(envio).toMatchObject({ transaction_amount: 129, payment_method_id: 'pix', external_reference: codigo });
+    expect(chamadasMp[0].opcoes.headers.Authorization).toBe('Bearer TESTE');
+
+    // aviso falso (pagamento pendente, ou valor diferente) não paga
+    pagamentosMp['777'] = { id: 777, status: 'pending', transaction_amount: 129, external_reference: codigo };
+    await app.inject({ method: 'POST', url: '/api/publico/pizza/mp-webhook', payload: { type: 'payment', data: { id: '777' } } });
+    expect((await app.inject({ method: 'GET', url: `/api/publico/pizza/pedido/${codigo}` })).json().pago).toBe(false);
+    pagamentosMp['777'] = { id: 777, status: 'approved', transaction_amount: 1, external_reference: codigo };
+    await app.inject({ method: 'POST', url: '/api/publico/pizza/mp-webhook', payload: { data: { id: '777' } } });
+    expect((await app.inject({ method: 'GET', url: `/api/publico/pizza/pedido/${codigo}` })).json().pago).toBe(false);
+
+    pagamentosMp['777'] = { id: 777, status: 'approved', transaction_amount: 129, external_reference: codigo };
+    const w = await app.inject({ method: 'POST', url: '/api/publico/pizza/mp-webhook', payload: { type: 'payment', data: { id: '777' } } });
+    expect(w.statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: `/api/publico/pizza/pedido/${codigo}` })).json().pago).toBe(true);
+  });
+
+  it('Pix sem token configurado fica indisponível', async () => {
+    const semMp = criarApp({ pool, config: configTeste({ mpAccessToken: '' }) });
+    const c = await montarCardapio();
+    expect((await semMp.inject({ method: 'GET', url: '/api/publico/pizza/cardapio' })).json().pagamentos.pix).toBe(false);
+    expect((await semMp.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: pedidoBase(c, { pagamento: 'PIX' }) })).statusCode).toBe(422);
+    await semMp.close();
+  });
+
+  it('o gerente muda o status e confirma o pagamento; consulta por código', async () => {
+    const c = await montarCardapio();
+    const { codigo } = (await app.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: pedidoBase(c) })).json();
+    const id = (await painelGet('/api/painel/pizzaria/pedidos')).json().pedidos[0].id;
+    expect((await painelPost(`/api/painel/pizzaria/pedidos/${id}/status`, { status: 'EM_PREPARO' })).statusCode).toBe(200);
+    expect((await painelPost(`/api/painel/pizzaria/pedidos/${id}/status`, { status: 'VOANDO' })).statusCode).toBe(422);
+    await painelPost(`/api/painel/pizzaria/pedidos/${id}/pago`, {});
+    const s = (await app.inject({ method: 'GET', url: `/api/publico/pizza/pedido/${codigo.toLowerCase()}` })).json();
+    expect(s).toMatchObject({ status: 'EM_PREPARO', pago: true });
+    expect((await app.inject({ method: 'GET', url: '/api/publico/pizza/pedido/ZZZZZZ' })).statusCode).toBe(404);
+  });
+
+  it('item inativo ou sem preço não aparece no cardápio público', async () => {
+    const c = await montarCardapio();
+    await painelPost('/api/painel/pizzaria/itens', { id: c.refri, tipo: 'bebida', nome: 'Refri 2L', ativo: false, precos: [{ tamanhoId: null, preco: 12 }] });
+    const d = (await app.inject({ method: 'GET', url: '/api/publico/pizza/cardapio' })).json();
+    expect(d.itens.map((i) => i.nome)).toEqual(['Calabresa']);
+  });
+});
