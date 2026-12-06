@@ -30,7 +30,10 @@ services:
       COOKIE_SEGURO: "true"
       EXIGIR_2FA: "true"
       MCP_DESIGN_CHAVE: ${MCP_DESIGN_CHAVE:-}   # liga o MCP de produtos para a IA de design (>= 24 caracteres)
-      MP_ACCESS_TOKEN: ${MP_ACCESS_TOKEN:-}     # Mercado Pago (pizzaria online); vazio = pagamento online desligado
+      MP_MODO: ${MP_MODO:-}                     # teste | producao (vazio = producao aqui)
+      MP_ACCESS_TOKEN_TESTE: ${MP_ACCESS_TOKEN_TESTE:-}
+      MP_ACCESS_TOKEN_PROD: ${MP_ACCESS_TOKEN_PROD:-}
+      MP_ACCESS_TOKEN: ${MP_ACCESS_TOKEN:-}     # antigo: vale se não houver token do modo; vazio = pagamento online desligado
       URL_PUBLICA: ${URL_PUBLICA:-}             # ex.: https://mercadopro.atlantica-e.com.br (retorno e webhook do Mercado Pago)
       MP_EMAIL_PADRAO: ${MP_EMAIL_PADRAO:-}
     ports:

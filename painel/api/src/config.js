@@ -4,7 +4,16 @@ function inteiro(valor, padrao) {
   return Number.isFinite(n) ? n : padrao;
 }
 
+// Token do Mercado Pago: MP_MODO=teste|producao escolhe; sem MP_MODO, NODE_ENV=production usa o de produção e o resto (localhost) o de teste.
+// MP_ACCESS_TOKEN (antigo) continua valendo quando não há token específico.
+export function escolherTokenMp(env) {
+  const modo = (env.MP_MODO || (env.NODE_ENV === 'production' ? 'producao' : 'teste')).toLowerCase();
+  const doModo = modo.startsWith('prod') ? env.MP_ACCESS_TOKEN_PROD : env.MP_ACCESS_TOKEN_TESTE;
+  return { modo: modo.startsWith('prod') ? 'producao' : 'teste', token: doModo || env.MP_ACCESS_TOKEN || '' };
+}
+
 export function carregarConfig(env = process.env) {
+  const mp = escolherTokenMp(env);
   return {
     porta: inteiro(env.PORT, 3000),
     // conexão do banco PostgreSQL (na Railway: a URL interna, sem porta pública)
@@ -28,7 +37,8 @@ export function carregarConfig(env = process.env) {
     // chave do servidor MCP de produtos para a IA de design (vazia = desligado)
     mcpDesignChave: env.MCP_DESIGN_CHAVE || '',
     // Pix da pizzaria pelo Mercado Pago (vazio = Pix online desligado); urlPublica recebe o aviso de pagamento
-    mpAccessToken: env.MP_ACCESS_TOKEN || '',
+    mpAccessToken: mp.token,
+    mpModo: mp.modo,
     mpEmailPadrao: env.MP_EMAIL_PADRAO || 'pedido@atlantica-e.com.br',
     urlPublica: env.URL_PUBLICA || '',
     pastaWeb: env.PASTA_WEB || '',
