@@ -30,6 +30,9 @@ services:
       COOKIE_SEGURO: "true"
       EXIGIR_2FA: "true"
       MCP_DESIGN_CHAVE: ${MCP_DESIGN_CHAVE:-}   # liga o MCP de produtos para a IA de design (>= 24 caracteres)
+      MP_ACCESS_TOKEN: ${MP_ACCESS_TOKEN:-}     # Mercado Pago (pizzaria online); vazio = pagamento online desligado
+      URL_PUBLICA: ${URL_PUBLICA:-}             # ex.: https://mercadopro.atlantica-e.com.br (retorno e webhook do Mercado Pago)
+      MP_EMAIL_PADRAO: ${MP_EMAIL_PADRAO:-}
     ports:
       - "127.0.0.1:3000:3000"   # o proxy HTTPS (Caddy/Nginx) do servidor aponta para cá
     labels:
