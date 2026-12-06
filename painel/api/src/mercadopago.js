@@ -58,7 +58,9 @@ export async function criarPreferencia(config, { codigo, itens, nomeLoja }) {
       items: itens.map((i) => ({ title: String(i.titulo).slice(0, 120), quantity: i.qtd, unit_price: Number(i.preco), currency_id: 'BRL' })),
       external_reference: codigo,
       statement_descriptor: String(nomeLoja ?? 'NSP').slice(0, 22),
-      ...(base ? { back_urls: { success: volta('ok'), pending: volta('pendente'), failure: volta('erro') }, auto_return: 'approved' } : {}),
+      // o retorno automático só é aceito com endereço público (em teste local o cliente volta pelo botão do Mercado Pago)
+      ...(base ? { back_urls: { success: volta('ok'), pending: volta('pendente'), failure: volta('erro') } } : {}),
+      ...(publico(base) ? { auto_return: 'approved' } : {}),
       ...(publico(base) ? { notification_url: `${base}/api/publico/pizza/mp-webhook` } : {}),
       expires: true,
       expiration_date_to: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString().replace('Z', '+00:00'),
