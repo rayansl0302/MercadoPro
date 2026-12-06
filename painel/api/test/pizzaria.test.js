@@ -37,7 +37,7 @@ beforeEach(async () => {
   chamadasMp = [];
   pagamentosMp = {};
   buscaMp = {};
-  app = criarApp({ pool, config: configTeste({ mpAccessToken: 'TESTE', mpFetch: fakeMp }) });
+  app = criarApp({ pool, config: configTeste({ mpTokenTeste: 'TESTE', mpTokenProd: 'PROD', mpFetch: fakeMp }) });
   await criarLoja(pool);
   const u = await criarUsuario(pool);
   const r = await app.inject({ method: 'POST', url: '/api/painel/login', headers: H, payload: { email: u.email, senha: u.senha } });
@@ -207,11 +207,21 @@ describe('pizzaria online', () => {
   });
 
   it('Pix sem token configurado fica indisponível', async () => {
-    const semMp = criarApp({ pool, config: configTeste({ mpAccessToken: '' }) });
+    const semMp = criarApp({ pool, config: configTeste({ mpTokenTeste: '', mpTokenProd: '' }) });
     const c = await montarCardapio();
     expect((await semMp.inject({ method: 'GET', url: '/api/publico/pizza/cardapio' })).json().pagamentos.pix).toBe(false);
     expect((await semMp.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: pedidoBase(c, { pagamento: 'PIX' }) })).statusCode).toBe(422);
     await semMp.close();
+  });
+
+  it('o gerente troca o modo do Mercado Pago (teste/produção) ', async () => {
+    await montarCardapio();
+    const lerModo = async () => (await painelGet('/api/painel/pizzaria')).json().mp.modo;
+    expect(await lerModo()).toBe('teste');
+    expect((await painelPost('/api/painel/pizzaria/mp-modo', { modo: 'producao' })).statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: '/api/publico/pizza/cardapio' })).json().pagamentos.mp).toBe(true);
+    expect(await lerModo()).toBe('producao');
+    expect((await painelPost('/api/painel/pizzaria/mp-modo', { modo: 'voando' })).statusCode).toBe(422);
   });
 
   it('pedido Pix/Mercado Pago não pago não vai para produção', async () => {

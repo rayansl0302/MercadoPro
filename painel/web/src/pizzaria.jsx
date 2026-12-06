@@ -267,10 +267,33 @@ function Config({ d, recarregar, podeAgir }) {
           {marca('pagMp', 'Mercado Pago (cartão, Pix e saldo)')}{marca('pagPix', 'Pix direto (QR na própria página)')}{marca('pagDinheiro', 'Dinheiro')}{marca('pagCartao', 'Cartão na entrega/retirada')}
         </div>
         <p className="text-xs text-slate-500">As opções do Mercado Pago só aparecem para o cliente quando a chave do Mercado Pago está configurada no servidor.</p>
+        <ModoMp mp={d.mp} podeAgir={podeAgir} recarregar={recarregar} />
         {podeAgir && <button type="button" className={botao} onClick={salvar}>Salvar</button>}
         <p className="text-sm">Página dos clientes: <a className="text-marca-escuro underline" href="/pizza" target="_blank" rel="noreferrer">{window.location.origin}/pizza</a></p>
       </div>
     </Secao>
+  );
+}
+
+function ModoMp({ mp, podeAgir, recarregar }) {
+  const [erro, setErro] = useState('');
+  const trocar = async (modo) => {
+    if (modo === mp.modo) return;
+    if (modo === 'producao' && !window.confirm('Passar para PRODUÇÃO? Os próximos pagamentos serão cobranças reais.')) return;
+    setErro('');
+    try { await api.post('/api/painel/pizzaria/mp-modo', { modo }); recarregar(); } catch (e) { setErro(e.message); }
+  };
+  const botaoModo = (modo, rotulo, ok) => (
+    <button type="button" disabled={!podeAgir || !ok} onClick={() => trocar(modo)}
+      className={`rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-40 ${mp.modo === modo ? (modo === 'producao' ? 'bg-emerald-600 text-white' : 'bg-amber-500 text-white') : 'border border-slate-300 bg-white'}`}>{rotulo}</button>
+  );
+  return (
+    <div className={`rounded-xl border-2 p-3 ${mp.modo === 'producao' ? 'border-emerald-500 bg-emerald-50' : 'border-amber-400 bg-amber-50'}`}>
+      <p className="font-semibold">Mercado Pago: {mp.modo === 'producao' ? 'PRODUÇÃO (cobranças reais)' : 'MODO TESTE (ninguém é cobrado de verdade)'}</p>
+      <div className="mt-2 flex flex-wrap gap-2">{botaoModo('teste', 'Teste', mp.teste)}{botaoModo('producao', 'Produção', mp.producao)}</div>
+      {(!mp.teste || !mp.producao) && <p className="mt-2 text-xs text-slate-600">Falta a chave de {!mp.teste ? 'teste' : 'produção'} no servidor para liberar essa opção.</p>}
+      <Erro t={erro} />
+    </div>
   );
 }
 

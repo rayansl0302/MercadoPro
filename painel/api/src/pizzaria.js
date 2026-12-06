@@ -48,10 +48,33 @@ async function lerCardapio(pool, lojaId, { soAtivos }) {
   };
 }
 
-export async function lerAdmin(pool, loja) {
+// Mercado Pago: o modo (teste/produção) é escolhido no painel e vale para a loja toda; sem escolha, segue o padrão do ambiente.
+// Os tokens ficam só no ambiente do servidor.
+export async function configComModo(pool, config, loja) {
+  const r = await pool.query('SELECT mp_modo FROM painel.pz_config WHERE loja_id = $1', [loja.id]);
+  const modo = r.rows[0]?.mp_modo ?? config.mpModo ?? 'teste';
+  const token = modo === 'producao' ? config.mpTokenProd : config.mpTokenTeste;
+  return { ...config, mpModo: modo, mpAccessToken: token || '' };
+}
+
+export async function salvarModoMp(pool, config, loja, modo) {
+  const m = z.enum(['teste', 'producao']).parse(modo);
+  const token = m === 'producao' ? config.mpTokenProd : config.mpTokenTeste;
+  if (!token) throw new ErroHttp(409, `Não há chave do Mercado Pago de ${m === 'producao' ? 'produção' : 'teste'} configurada no servidor.`);
+  await garantirConfig(pool, loja.id);
+  await pool.query('UPDATE painel.pz_config SET mp_modo = $2 WHERE loja_id = $1', [loja.id, m]);
+  return { ok: true, modo: m };
+}
+
+export async function lerAdmin(pool, config, loja) {
   await garantirConfig(pool, loja.id);
   const c = await pool.query('SELECT * FROM painel.pz_config WHERE loja_id = $1', [loja.id]);
-  return { config: mapConfig(c.rows[0]), ...(await lerCardapio(pool, loja.id, { soAtivos: false })) };
+  const efetiva = await configComModo(pool, config, loja);
+  return {
+    config: mapConfig(c.rows[0]),
+    mp: { modo: efetiva.mpModo, teste: Boolean(config.mpTokenTeste), producao: Boolean(config.mpTokenProd) },
+    ...(await lerCardapio(pool, loja.id, { soAtivos: false })),
+  };
 }
 
 const esqConfig = z.object({

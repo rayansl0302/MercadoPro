@@ -39,6 +39,8 @@ export function carregarConfig(env = process.env) {
     // Pix da pizzaria pelo Mercado Pago (vazio = Pix online desligado); urlPublica recebe o aviso de pagamento
     mpAccessToken: mp.token,
     mpModo: mp.modo,
+    mpTokenTeste: env.MP_ACCESS_TOKEN_TESTE || env.MP_ACCESS_TOKEN || '',
+    mpTokenProd: env.MP_ACCESS_TOKEN_PROD || '',
     mpEmailPadrao: env.MP_EMAIL_PADRAO || 'pedido@atlantica-e.com.br',
     urlPublica: env.URL_PUBLICA || '',
     pastaWeb: env.PASTA_WEB || '',

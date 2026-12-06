@@ -197,7 +197,8 @@ export function criarApp({ pool, config }) {
     });
 
     // ---- pizzaria online (cadastro e pedidos): ver = qualquer usuário; mudar = gerente/administrador
-    painel.get('/api/painel/pizzaria', async (req) => { await exigirSessao(req); await lojaUnica(req); return pz.lerAdmin(pool, req.loja); });
+    painel.get('/api/painel/pizzaria', async (req) => { await exigirSessao(req); await lojaUnica(req); return pz.lerAdmin(pool, config, req.loja); });
+    painel.post('/api/painel/pizzaria/mp-modo', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.salvarModoMp(pool, config, req.loja, req.body?.modo); });
     painel.post('/api/painel/pizzaria/config', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.salvarConfig(pool, req.loja, req.body ?? {}); });
     painel.post('/api/painel/pizzaria/tamanhos', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.salvarTamanho(pool, req.loja, req.body ?? {}); });
     painel.post('/api/painel/pizzaria/tamanhos/:id/remover', async (req) => { await exigirGerente(req); await lojaUnica(req); return pz.removerTamanho(pool, req.loja, req.params.id); });
@@ -280,13 +281,13 @@ export function criarApp({ pool, config }) {
     if (!l.rowCount) throw new ErroHttp(404, 'Nenhuma loja cadastrada.');
     return l.rows[0];
   };
-  app.get('/api/publico/pizza/cardapio', async (req) => { limitarConsultas(req, 120); return pz.cardapioPublico(pool, config, await lojaPublica()); });
-  app.post('/api/publico/pizza/pedido', async (req) => { limitarConsultas(req, 10); return pz.criarPedidoPublico(pool, config, await lojaPublica(), req.body ?? {}); });
-  app.get('/api/publico/pizza/pedido/:codigo', async (req) => { limitarConsultas(req, 120); return pz.statusPublico(pool, config, await lojaPublica(), req.params.codigo); });
-  app.post('/api/publico/pizza/pedido/:codigo/pagar', async (req) => { limitarConsultas(req, 10); return pz.refazerLinkMp(pool, config, await lojaPublica(), req.params.codigo); });
+  app.get('/api/publico/pizza/cardapio', async (req) => { limitarConsultas(req, 120); const l = await lojaPublica(); return pz.cardapioPublico(pool, await pz.configComModo(pool, config, l), l); });
+  app.post('/api/publico/pizza/pedido', async (req) => { limitarConsultas(req, 10); const l = await lojaPublica(); return pz.criarPedidoPublico(pool, await pz.configComModo(pool, config, l), l, req.body ?? {}); });
+  app.get('/api/publico/pizza/pedido/:codigo', async (req) => { limitarConsultas(req, 120); const l = await lojaPublica(); return pz.statusPublico(pool, await pz.configComModo(pool, config, l), l, req.params.codigo); });
+  app.post('/api/publico/pizza/pedido/:codigo/pagar', async (req) => { limitarConsultas(req, 10); const l = await lojaPublica(); return pz.refazerLinkMp(pool, await pz.configComModo(pool, config, l), l, req.params.codigo); });
   app.post('/api/publico/pizza/mp-webhook', async (req) => {
     const corpo = req.body ?? {};
-    return pz.receberAvisoMp(pool, config, corpo?.data?.id ?? req.query?.['data.id'] ?? req.query?.id);
+    return pz.receberAvisoMp(pool, await pz.configComModo(pool, config, await lojaPublica()), corpo?.data?.id ?? req.query?.['data.id'] ?? req.query?.id);
   });
 
   registrarMcp(app, { pool, config });
