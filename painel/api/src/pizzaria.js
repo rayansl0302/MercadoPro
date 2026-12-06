@@ -24,20 +24,20 @@ async function garantirConfig(pool, lojaId) {
 
 const mapConfig = (c) => ({
   aberta: c.aberta, nome: c.nome, aviso: c.aviso, retirada: c.retirada, entrega: c.entrega,
-  pagPix: c.pag_pix, pagDinheiro: c.pag_dinheiro, pagCartao: c.pag_cartao, pedidoMinimo: Number(c.pedido_minimo), tempoEstimado: c.tempo_estimado,
+  pagPix: c.pag_pix, pagDinheiro: c.pag_dinheiro, pagCartao: c.pag_cartao, pedidoMinimo: Number(c.pedido_minimo), tempoEstimado: c.tempo_estimado, precoSabores: c.preco_sabores,
 });
 
 async function lerCardapio(pool, lojaId, { soAtivos }) {
   const filtro = soAtivos ? 'AND ativo' : '';
   const [tam, itens, precos, bairros] = await Promise.all([
-    pool.query(`SELECT id, nome, ordem, ativo FROM painel.pz_tamanhos WHERE loja_id = $1 ${filtro} ORDER BY ordem, id`, [lojaId]),
+    pool.query(`SELECT id, nome, ordem, ativo, max_sabores FROM painel.pz_tamanhos WHERE loja_id = $1 ${filtro} ORDER BY ordem, id`, [lojaId]),
     pool.query(`SELECT id, tipo, nome, descricao, ordem, ativo FROM painel.pz_itens WHERE loja_id = $1 ${filtro} ORDER BY tipo = 'pizza' DESC, ordem, nome`, [lojaId]),
     pool.query('SELECT p.item_id, p.tamanho_id, p.preco FROM painel.pz_precos p JOIN painel.pz_itens i ON i.id = p.item_id WHERE i.loja_id = $1', [lojaId]),
     pool.query(`SELECT id, nome, taxa, ativo FROM painel.pz_bairros WHERE loja_id = $1 ${filtro} ORDER BY nome`, [lojaId]),
   ]);
   const ativos = new Set(tam.rows.map((t) => Number(t.id)));
   return {
-    tamanhos: tam.rows.map((t) => ({ id: Number(t.id), nome: t.nome, ordem: t.ordem, ativo: t.ativo })),
+    tamanhos: tam.rows.map((t) => ({ id: Number(t.id), nome: t.nome, ordem: t.ordem, ativo: t.ativo, maxSabores: t.max_sabores })),
     itens: itens.rows.map((i) => ({
       id: Number(i.id), tipo: i.tipo, nome: i.nome, descricao: i.descricao, ordem: i.ordem, ativo: i.ativo,
       precos: precos.rows
@@ -56,28 +56,28 @@ export async function lerAdmin(pool, loja) {
 
 const esqConfig = z.object({
   aberta: z.boolean(), nome: z.string().trim().min(2).max(80), aviso: z.string().trim().max(300), retirada: z.boolean(), entrega: z.boolean(),
-  pagPix: z.boolean(), pagDinheiro: z.boolean(), pagCartao: z.boolean(), pedidoMinimo: reais, tempoEstimado: z.string().trim().max(60),
+  pagPix: z.boolean(), pagDinheiro: z.boolean(), pagCartao: z.boolean(), pedidoMinimo: reais, tempoEstimado: z.string().trim().max(60), precoSabores: z.enum(['MAIOR', 'MEDIA']).default('MAIOR'),
 });
 export async function salvarConfig(pool, loja, corpo) {
   const c = esqConfig.parse(corpo);
   await garantirConfig(pool, loja.id);
   await pool.query(
     `UPDATE painel.pz_config SET aberta = $2, nome = $3, aviso = $4, retirada = $5, entrega = $6, pag_pix = $7, pag_dinheiro = $8, pag_cartao = $9,
-       pedido_minimo = $10, tempo_estimado = $11 WHERE loja_id = $1`,
-    [loja.id, c.aberta, c.nome, c.aviso, c.retirada, c.entrega, c.pagPix, c.pagDinheiro, c.pagCartao, c.pedidoMinimo, c.tempoEstimado],
+       pedido_minimo = $10, tempo_estimado = $11, preco_sabores = $12 WHERE loja_id = $1`,
+    [loja.id, c.aberta, c.nome, c.aviso, c.retirada, c.entrega, c.pagPix, c.pagDinheiro, c.pagCartao, c.pedidoMinimo, c.tempoEstimado, c.precoSabores],
   );
   return { ok: true };
 }
 
-const esqTamanho = z.object({ id: z.number().int().positive().optional(), nome: z.string().trim().min(1).max(40), ordem: z.number().int().min(0).max(999).default(0), ativo: z.boolean().default(true) });
+const esqTamanho = z.object({ id: z.number().int().positive().optional(), nome: z.string().trim().min(1).max(40), ordem: z.number().int().min(0).max(999).default(0), maxSabores: z.number().int().min(1).max(8).default(1), ativo: z.boolean().default(true) });
 export async function salvarTamanho(pool, loja, corpo) {
   const t = esqTamanho.parse(corpo);
   if (t.id) {
-    const r = await pool.query('UPDATE painel.pz_tamanhos SET nome = $3, ordem = $4, ativo = $5 WHERE id = $1 AND loja_id = $2', [t.id, loja.id, t.nome, t.ordem, t.ativo]);
+    const r = await pool.query('UPDATE painel.pz_tamanhos SET nome = $3, ordem = $4, ativo = $5, max_sabores = $6 WHERE id = $1 AND loja_id = $2', [t.id, loja.id, t.nome, t.ordem, t.ativo, t.maxSabores]);
     if (!r.rowCount) throw new ErroHttp(404, 'Tamanho não encontrado.');
     return { id: t.id };
   }
-  const r = await pool.query('INSERT INTO painel.pz_tamanhos (loja_id, nome, ordem, ativo) VALUES ($1, $2, $3, $4) RETURNING id', [loja.id, t.nome, t.ordem, t.ativo]);
+  const r = await pool.query('INSERT INTO painel.pz_tamanhos (loja_id, nome, ordem, ativo, max_sabores) VALUES ($1, $2, $3, $4, $5) RETURNING id', [loja.id, t.nome, t.ordem, t.ativo, t.maxSabores]);
   return { id: Number(r.rows[0].id) };
 }
 export async function removerTamanho(pool, loja, id) {
@@ -177,9 +177,9 @@ export async function cardapioPublico(pool, config, loja) {
   const cfg = mapConfig(c.rows[0]);
   const cardapio = await lerCardapio(pool, loja.id, { soAtivos: true });
   return {
-    nome: cfg.nome, aberta: cfg.aberta, aviso: cfg.aviso, retirada: cfg.retirada, entrega: cfg.entrega, pedidoMinimo: cfg.pedidoMinimo, tempoEstimado: cfg.tempoEstimado,
+    nome: cfg.nome, aberta: cfg.aberta, aviso: cfg.aviso, retirada: cfg.retirada, entrega: cfg.entrega, pedidoMinimo: cfg.pedidoMinimo, tempoEstimado: cfg.tempoEstimado, precoSabores: cfg.precoSabores,
     pagamentos: { pix: cfg.pagPix && pixDisponivel(config), dinheiro: cfg.pagDinheiro, cartao: cfg.pagCartao },
-    tamanhos: cardapio.tamanhos.map(({ id, nome }) => ({ id, nome })),
+    tamanhos: cardapio.tamanhos.map(({ id, nome, maxSabores }) => ({ id, nome, maxSabores })),
     itens: cardapio.itens.filter((i) => i.precos.length).map(({ id, tipo, nome, descricao, precos }) => ({ id, tipo, nome, descricao, precos })),
     bairros: cardapio.bairros.map(({ id, nome, taxa }) => ({ id, nome, taxa })),
   };
@@ -194,8 +194,10 @@ const esqPedido = z.object({
   pagamento: z.enum(['PIX', 'DINHEIRO', 'CARTAO']),
   trocoPara: reais.optional(),
   observacao: z.string().trim().max(300).default(''),
+  // pizza: tamanhoId + sabores (ids das pizzas, até o máximo do tamanho); bebida/outro: itemId
   itens: z.array(z.object({
-    itemId: z.number().int().positive(),
+    itemId: z.number().int().positive().optional(),
+    sabores: z.array(z.number().int().positive()).min(1).max(8).optional(),
     tamanhoId: z.number().int().positive().nullable().default(null),
     qtd: z.number().int().min(1).max(20),
     obs: z.string().trim().max(150).default(''),
@@ -237,12 +239,29 @@ export async function criarPedidoPublico(pool, config, loja, corpo) {
   const itemPorId = new Map(cardapio.itens.map((i) => [i.id, i]));
   let subtotalC = 0;
   const itens = p.itens.map((x) => {
-    const item = itemPorId.get(x.itemId);
-    if (!item) throw new ErroHttp(422, 'Um dos itens saiu do cardápio. Atualize a página.');
-    const preco = item.precos.find((pr) => pr.tamanhoId === (item.tipo === 'pizza' ? x.tamanhoId : null));
-    if (!preco) throw new ErroHttp(422, `Escolha um tamanho válido para ${item.nome}.`);
-    subtotalC += centavos(preco.preco) * x.qtd;
-    return { nome: item.nome, tamanho: item.tipo === 'pizza' ? tamanhoPorId.get(x.tamanhoId)?.nome ?? '' : '', qtd: x.qtd, preco: preco.preco, obs: x.obs };
+    const primeiro = itemPorId.get(x.itemId ?? x.sabores?.[0]);
+    if (!primeiro) throw new ErroHttp(422, 'Um dos itens saiu do cardápio. Atualize a página.');
+    if (primeiro.tipo !== 'pizza') {
+      const preco = primeiro.precos.find((pr) => pr.tamanhoId === null);
+      if (!preco) throw new ErroHttp(422, `${primeiro.nome} está sem preço.`);
+      subtotalC += centavos(preco.preco) * x.qtd;
+      return { nome: primeiro.nome, tamanho: '', sabores: [], qtd: x.qtd, preco: preco.preco, obs: x.obs };
+    }
+    // pizza: tamanho válido, sabores distintos e no máximo o que o tamanho aceita
+    const tam = tamanhoPorId.get(x.tamanhoId);
+    if (!tam) throw new ErroHttp(422, 'Escolha o tamanho da pizza.');
+    const ids = [...new Set(x.sabores ?? [x.itemId])];
+    if (ids.length > tam.maxSabores) throw new ErroHttp(422, `A pizza ${tam.nome} aceita até ${tam.maxSabores} sabor${tam.maxSabores > 1 ? 'es' : ''}.`);
+    const precosC = ids.map((id) => {
+      const sabor = itemPorId.get(id);
+      const pr = sabor?.tipo === 'pizza' ? sabor.precos.find((q) => q.tamanhoId === tam.id) : null;
+      if (!pr) throw new ErroHttp(422, 'Um dos sabores não está disponível neste tamanho. Atualize a página.');
+      return centavos(pr.preco);
+    });
+    const unitC = cfg.precoSabores === 'MEDIA' ? Math.round(precosC.reduce((a, b) => a + b, 0) / precosC.length) : Math.max(...precosC);
+    subtotalC += unitC * x.qtd;
+    const nomes = ids.map((id) => itemPorId.get(id).nome);
+    return { nome: nomes.join(' + '), tamanho: tam.nome, sabores: nomes, qtd: x.qtd, preco: unitC / 100, obs: x.obs };
   });
   if (centavos(cfg.pedidoMinimo) > subtotalC) throw new ErroHttp(422, `Pedido mínimo: R$ ${cfg.pedidoMinimo.toFixed(2).replace('.', ',')}.`);
 

@@ -41,7 +41,7 @@ export function PedidosOnline({ podeAgir }) {
           </div>
           <p className="text-sm text-slate-600">{p.tipo === 'ENTREGA' ? `Entrega: ${p.endereco} — ${p.bairro}` : 'Retirada na loja'}</p>
           <ul className="mt-2 text-sm">
-            {p.itens.map((i, k) => <li key={k}>{i.qtd}× {i.nome}{i.tamanho ? ` (${i.tamanho})` : ''}{i.obs ? ` — ${i.obs}` : ''}</li>)}
+            {p.itens.map((i, k) => <li key={k}>{i.qtd}× {i.sabores?.length > 1 ? `Pizza ${i.tamanho}: ${i.sabores.map((sb) => `1/${i.sabores.length} ${sb}`).join(', ')}` : `${i.nome}${i.tamanho ? ` (${i.tamanho})` : ''}`}{i.obs ? ` — ${i.obs}` : ''}</li>)}
           </ul>
           {p.observacao && <p className="mt-1 text-sm italic">Obs.: {p.observacao}</p>}
           <p className="mt-2 text-sm">
@@ -133,13 +133,13 @@ function Cardapio({ d, recarregar, podeAgir }) {
 }
 
 // ---------------------------------------------------------------- tamanhos e bairros (mesma tela de lista simples)
-function ListaSimples({ titulo, itens, url, podeAgir, recarregar, comTaxa, dica }) {
-  const [novo, setNovo] = useState({ nome: '', valor: '' });
+function ListaSimples({ titulo, itens, url, podeAgir, recarregar, comTaxa, comSabores, dica }) {
+  const [novo, setNovo] = useState({ nome: '', valor: '', sabores: '1' });
   const [erro, setErro] = useState('');
   const campoValor = comTaxa ? 'taxa' : 'ordem';
   const salvar = async (x, extra = {}) => {
     setErro('');
-    try { await api.post(url, { id: x?.id, nome: x ? x.nome : novo.nome, [campoValor]: x ? x[campoValor] : num(novo.valor), ativo: x ? x.ativo : true, ...extra }); if (!x) setNovo({ nome: '', valor: '' }); recarregar(); } catch (e) { setErro(e.message); }
+    try { await api.post(url, { id: x?.id, nome: x ? x.nome : novo.nome, [campoValor]: x ? x[campoValor] : num(novo.valor), ativo: x ? x.ativo : true, ...(comSabores ? { maxSabores: x ? x.maxSabores : Number(novo.sabores) || 1 } : {}), ...extra }); if (!x) setNovo({ nome: '', valor: '', sabores: '1' }); recarregar(); } catch (e) { setErro(e.message); }
   };
   const remover = async (x) => { if (window.confirm(`Apagar "${x.nome}"?`)) { await api.post(`${url}/${x.id}/remover`); recarregar(); } };
   return (
@@ -150,7 +150,14 @@ function ListaSimples({ titulo, itens, url, podeAgir, recarregar, comTaxa, dica 
         {itens.map((x) => (
           <li key={x.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 p-3 text-sm">
             <span><b>{x.nome}</b> {comTaxa ? `· entrega ${moeda(x.taxa)}` : `· ordem ${x.ordem}`} {!x.ativo && <Selo texto="desativado" />}</span>
-            {podeAgir && <span className="flex gap-2">
+            {podeAgir && <span className="flex flex-wrap items-center gap-2">
+              {comSabores && (
+                <label className="flex items-center gap-1 text-xs text-slate-600">Sabores até
+                  <select className={campo} value={x.maxSabores} onChange={(e) => salvar({ ...x }, { maxSabores: Number(e.target.value) })}>
+                    {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </label>
+              )}
               <button type="button" className={secundario} onClick={() => salvar({ ...x }, { ativo: !x.ativo })}>{x.ativo ? 'Desativar' : 'Ativar'}</button>
               <button type="button" className={secundario} onClick={() => remover(x)}>Apagar</button>
             </span>}
@@ -161,6 +168,13 @@ function ListaSimples({ titulo, itens, url, podeAgir, recarregar, comTaxa, dica 
         <div className="mt-3 flex flex-wrap gap-2">
           <input className={campo} placeholder="Nome" value={novo.nome} onChange={(e) => setNovo({ ...novo, nome: e.target.value })} />
           <input className={`${campo} w-32`} placeholder={comTaxa ? 'Taxa (R$)' : 'Ordem'} inputMode="decimal" value={novo.valor} onChange={(e) => setNovo({ ...novo, valor: e.target.value })} />
+          {comSabores && (
+            <label className="flex items-center gap-1 text-sm text-slate-600">Sabores até
+              <select className={campo} value={novo.sabores} onChange={(e) => setNovo({ ...novo, sabores: e.target.value })}>
+                {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </label>
+          )}
           <button type="button" className={botao} onClick={() => salvar(null)}>Adicionar</button>
         </div>
       )}
@@ -188,6 +202,11 @@ function Config({ d, recarregar, podeAgir }) {
           <label className="block text-xs text-slate-600">Nome na página<input className={`${campo} w-full`} value={c.nome} onChange={(e) => setC({ ...c, nome: e.target.value })} /></label>
           <label className="block text-xs text-slate-600">Tempo estimado (ex.: 40 a 60 min)<input className={`${campo} w-full`} value={c.tempoEstimado} onChange={(e) => setC({ ...c, tempoEstimado: e.target.value })} /></label>
           <label className="block text-xs text-slate-600">Aviso no topo<input className={`${campo} w-full`} value={c.aviso} onChange={(e) => setC({ ...c, aviso: e.target.value })} /></label>
+          <label className="block text-xs text-slate-600">Preço da pizza com vários sabores
+            <select className={`${campo} w-full`} disabled={!podeAgir} value={c.precoSabores} onChange={(e) => setC({ ...c, precoSabores: e.target.value })}>
+              <option value="MAIOR">Cobrar o sabor mais caro</option>
+              <option value="MEDIA">Cobrar a média dos sabores</option>
+            </select></label>
           <label className="block text-xs text-slate-600">Pedido mínimo (R$)<input className={`${campo} w-full`} inputMode="decimal" value={c.pedidoMinimo} onChange={(e) => setC({ ...c, pedidoMinimo: e.target.value })} /></label>
         </div>
         <div className="grid gap-1 sm:grid-cols-2">
@@ -207,7 +226,7 @@ export function Pizzaria({ podeAgir, aba }) {
   if (erro) return <Erro t={erro} />;
   if (!d) return null;
   if (aba === 'cardapio') return <Cardapio d={d} recarregar={recarregar} podeAgir={podeAgir} />;
-  if (aba === 'tamanhos') return <ListaSimples titulo="Tamanhos das pizzas" itens={d.tamanhos} url="/api/painel/pizzaria/tamanhos" podeAgir={podeAgir} recarregar={recarregar} dica="Ex.: Broto, Média, Grande. Cada pizza tem um preço por tamanho. A ordem define como aparecem." />;
+  if (aba === 'tamanhos') return <ListaSimples titulo="Tamanhos das pizzas" itens={d.tamanhos} url="/api/painel/pizzaria/tamanhos" podeAgir={podeAgir} recarregar={recarregar} comSabores dica="Ex.: Pequena (1 sabor), Média (até 2), Grande (até 4). Cada pizza tem um preço por tamanho. A ordem define como aparecem." />;
   if (aba === 'bairros') return <ListaSimples titulo="Bairros de entrega" itens={d.bairros} url="/api/painel/pizzaria/bairros" podeAgir={podeAgir} recarregar={recarregar} comTaxa dica="Cada bairro tem a sua taxa de entrega." />;
   return <Config d={d} recarregar={recarregar} podeAgir={podeAgir} />;
 }

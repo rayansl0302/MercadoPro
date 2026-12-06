@@ -175,10 +175,21 @@ function Acompanhar({ resposta, tipo, aoNovo }) {
   );
 }
 
+// ------------------------------------------------------------------ preço da pizza com vários sabores
+// o maior preço entre os sabores (ou a média, se a loja configurou assim): o servidor recalcula do mesmo jeito
+function precoPizza(c, tamanhoId, ids) {
+  const valores = ids.map((id) => c.itens.find((i) => i.id === id)?.precos.find((p) => p.tamanhoId === tamanhoId)?.preco).filter((v) => v !== undefined);
+  if (!valores.length) return 0;
+  if (c.precoSabores === 'MEDIA') return Math.round((valores.reduce((x, y) => x + y, 0) / valores.length) * 100) / 100;
+  return Math.max(...valores);
+}
+
 // ------------------------------------------------------------------ escolha do item (folha de baixo)
 function Folha({ item, c, aoAdicionar, aoFechar }) {
-  const meio = Math.floor((item.precos.length - 1) / 2);
-  const [tam, setTam] = useState(item.precos[meio]?.tamanhoId ?? null);
+  const ehPizza = item.tipo === 'pizza';
+  const tamanhosDoItem = ehPizza ? c.tamanhos.filter((t) => item.precos.some((p) => p.tamanhoId === t.id)) : [];
+  const [tam, setTam] = useState(ehPizza ? tamanhosDoItem[Math.floor((tamanhosDoItem.length - 1) / 2)]?.id ?? null : null);
+  const [sabores, setSabores] = useState([item.id]);
   const [qtd, setQtd] = useState(1);
   const [obs, setObs] = useState('');
   useEffect(() => {
@@ -187,34 +198,85 @@ function Folha({ item, c, aoAdicionar, aoFechar }) {
     window.addEventListener('keydown', esc);
     return () => { document.body.style.overflow = ''; window.removeEventListener('keydown', esc); };
   }, [aoFechar]);
-  const preco = item.precos.find((p) => p.tamanhoId === tam)?.preco ?? item.precos[0].preco;
-  const nomeTam = (id) => c.tamanhos.find((t) => t.id === id)?.nome ?? '';
+
+  const tamanho = c.tamanhos.find((t) => t.id === tam);
+  const maximo = tamanho?.maxSabores ?? 1;
+  const disponiveis = ehPizza ? c.itens.filter((i) => i.tipo === 'pizza' && i.precos.some((p) => p.tamanhoId === tam)) : [];
+  const trocarTamanho = (id) => {
+    const t = c.tamanhos.find((x) => x.id === id);
+    setTam(id);
+    // ao mudar de tamanho, fica só o que o tamanho aceita e tem preço
+    setSabores((atual) => {
+      const ok = atual.filter((sid) => c.itens.find((i) => i.id === sid)?.precos.some((p) => p.tamanhoId === id)).slice(0, t?.maxSabores ?? 1);
+      return ok.length ? ok : [item.id];
+    });
+  };
+  const alternar = (id) => setSabores((atual) => {
+    if (atual.includes(id)) return atual.length > 1 ? atual.filter((x) => x !== id) : atual;
+    if (maximo === 1) return [id];
+    return atual.length < maximo ? [...atual, id] : atual;
+  });
+  const preco = ehPizza ? precoPizza(c, tam, sabores) : item.precos[0].preco;
+  const nomesSabores = sabores.map((id) => c.itens.find((i) => i.id === id)?.nome).filter(Boolean);
+  const adicionar = () => {
+    if (ehPizza) aoAdicionar({ tipo: 'pizza', sabores: sabores.map((id, k) => ({ id, nome: nomesSabores[k] })), tamanhoId: tam, tamanho: tamanho?.nome ?? '', preco, qtd, obs: obs.trim() });
+    else aoAdicionar({ tipo: item.tipo, itemId: item.id, nome: item.nome, tamanhoId: null, tamanho: '', preco, qtd, obs: obs.trim() });
+  };
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={aoFechar} role="dialog" aria-modal="true" aria-label={item.nome}>
       <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
         <div className="relative bg-nsp-creme p-4">
           <button type="button" onClick={aoFechar} aria-label="Fechar" className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white shadow"><Icone nome="fechar" /></button>
-          <Arte tipo={item.tipo} nome={item.nome} className="mx-auto h-40 w-40" />
+          <Arte tipo={item.tipo} nome={ehPizza ? nomesSabores.join(' ') || item.nome : item.nome} className="mx-auto h-36 w-36" />
         </div>
         <div className="space-y-4 p-4">
           <div>
-            <h2 className="text-xl font-extrabold">{item.nome}</h2>
-            {item.descricao && <p className="mt-1 text-sm text-slate-600">{item.descricao}</p>}
+            <h2 className="text-xl font-extrabold">{ehPizza && nomesSabores.length > 1 ? nomesSabores.join(' + ') : item.nome}</h2>
+            {item.descricao && sabores.length === 1 && <p className="mt-1 text-sm text-slate-600">{item.descricao}</p>}
           </div>
-          {item.tipo === 'pizza' && (
-            <fieldset>
-              <legend className="mb-2 text-sm font-semibold">Escolha o tamanho</legend>
-              <div className="grid gap-2">
-                {item.precos.map((p) => (
-                  <label key={p.tamanhoId} className={`flex cursor-pointer items-center justify-between rounded-xl border-2 px-4 py-3 ${tam === p.tamanhoId ? 'border-nsp bg-nsp-claro' : 'border-slate-200'}`}>
-                    <span className="flex items-center gap-3"><input type="radio" name="tam" className="accent-[#c8102e]" checked={tam === p.tamanhoId} onChange={() => setTam(p.tamanhoId)} /><span className="font-medium">{nomeTam(p.tamanhoId)}</span></span>
-                    <span className="font-semibold">{moeda(p.preco)}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+          {ehPizza && (
+            <>
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold">1. Escolha o tamanho</legend>
+                <div className="grid gap-2">
+                  {tamanhosDoItem.map((t) => (
+                    <label key={t.id} className={`flex cursor-pointer items-center justify-between rounded-xl border-2 px-4 py-3 ${tam === t.id ? 'border-nsp bg-nsp-claro' : 'border-slate-200'}`}>
+                      <span className="flex items-center gap-3">
+                        <input type="radio" name="tam" className="accent-[#c8102e]" checked={tam === t.id} onChange={() => trocarTamanho(t.id)} />
+                        <span><span className="block font-medium">{t.nome}</span><span className="text-xs text-slate-500">até {t.maxSabores} sabor{t.maxSabores > 1 ? 'es' : ''}</span></span>
+                      </span>
+                      <span className="font-semibold">{moeda(precoPizza(c, t.id, tam === t.id ? sabores : [item.id]))}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend className="mb-1 flex w-full items-center justify-between text-sm font-semibold">
+                  <span>2. Escolha {maximo > 1 ? `até ${maximo} sabores` : 'o sabor'}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-xs ${sabores.length === maximo ? 'bg-nsp text-white' : 'bg-slate-100 text-slate-600'}`}>{sabores.length}/{maximo}</span>
+                </legend>
+                {maximo > 1 && <p className="mb-2 text-xs text-slate-500">{c.precoSabores === 'MEDIA' ? 'O preço é a média dos sabores escolhidos.' : 'O preço é o do sabor mais caro entre os escolhidos.'}</p>}
+                <ul className="space-y-2">
+                  {disponiveis.map((i) => {
+                    const marcado = sabores.includes(i.id);
+                    const cheio = !marcado && maximo > 1 && sabores.length >= maximo;
+                    return (
+                      <li key={i.id}>
+                        <button type="button" disabled={cheio} onClick={() => alternar(i.id)} aria-pressed={marcado}
+                          className={`flex w-full items-center gap-3 rounded-xl border-2 p-2 text-left ${marcado ? 'border-nsp bg-nsp-claro' : 'border-slate-200'} ${cheio ? 'opacity-40' : ''}`}>
+                          <Arte tipo="pizza" nome={i.nome} className="h-11 w-11 shrink-0" />
+                          <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{i.nome}</span>{i.descricao && <span className="line-clamp-1 text-xs text-slate-500">{i.descricao}</span>}</span>
+                          <span className="text-xs text-slate-600">{moeda(i.precos.find((p) => p.tamanhoId === tam)?.preco ?? 0)}</span>
+                          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 ${marcado ? 'border-nsp bg-nsp text-white' : 'border-slate-300'}`}>{marcado && <Icone nome="check" className="h-4 w-4" />}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </fieldset>
+            </>
           )}
-          <label className="block text-sm font-semibold">Alguma observação?
+          <label className="block text-sm font-semibold">{ehPizza ? '3. ' : ''}Alguma observação?
             <textarea className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-sm font-normal" rows={2} maxLength={150} placeholder="Ex.: sem cebola, bem passada…" value={obs} onChange={(e) => setObs(e.target.value)} />
           </label>
         </div>
@@ -224,7 +286,7 @@ function Folha({ item, c, aoAdicionar, aoFechar }) {
             <span className="w-8 text-center font-semibold" aria-live="polite">{qtd}</span>
             <button type="button" className="h-11 w-11 text-xl" aria-label="Aumentar" onClick={() => setQtd((q) => Math.min(20, q + 1))}>+</button>
           </div>
-          <button type="button" disabled={!c.aberta} onClick={() => aoAdicionar({ item, tamanhoId: item.tipo === 'pizza' ? tam : null, tamanho: item.tipo === 'pizza' ? nomeTam(tam) : '', preco, qtd, obs: obs.trim() })}
+          <button type="button" disabled={!c.aberta || (ehPizza && (!tam || !sabores.length))} onClick={adicionar}
             className="h-11 flex-1 rounded-xl bg-nsp font-semibold text-white disabled:opacity-50 active:scale-[0.99]">
             {c.aberta ? `Adicionar · ${moeda(preco * qtd)}` : 'Loja fechada'}
           </button>
@@ -240,7 +302,7 @@ const FORMAS = { PIX: ['Pix', 'Pague agora, confirmação na hora', 'pix'], DINH
 export default function Pedido() {
   const [c, setC] = useState(null);
   const [erroCarga, setErroCarga] = useState('');
-  const [carrinho, setCarrinho] = useState(() => ler('nsp_carrinho', []));
+  const [carrinho, setCarrinho] = useState(() => ler('nsp_carrinho2', []));
   const [tela, setTela] = useState('cardapio');
   const [aberto, setAberto] = useState(null);
   const [busca, setBusca] = useState('');
@@ -254,7 +316,7 @@ export default function Pedido() {
 
   useEffect(() => { document.title = 'NSP Comercial de Alimentos — Peça online'; }, []);
   useEffect(() => { api.get('/api/publico/pizza/cardapio').then(setC).catch((e) => setErroCarga(e.message)); }, []);
-  useEffect(() => { guardar('nsp_carrinho', carrinho); }, [carrinho]);
+  useEffect(() => { guardar('nsp_carrinho2', carrinho); }, [carrinho]);
   useEffect(() => {
     if (!c) return;
     setF((x) => ({
@@ -262,8 +324,11 @@ export default function Pedido() {
       tipo: x.tipo === 'ENTREGA' && !c.entrega ? 'RETIRADA' : x.tipo === 'RETIRADA' && !c.retirada ? 'ENTREGA' : x.tipo,
       pagamento: x.pagamento || (c.pagamentos.pix ? 'PIX' : c.pagamentos.dinheiro ? 'DINHEIRO' : 'CARTAO'),
     }));
-    // tira da sacola o que saiu do cardápio ou mudou de tamanho
-    setCarrinho((cs) => cs.filter((i) => c.itens.some((it) => it.id === i.itemId && it.precos.some((p) => p.tamanhoId === i.tamanhoId))));
+    // tira da sacola o que saiu do cardápio ou não cabe mais no tamanho, e atualiza os preços
+    setCarrinho((cs) => cs.filter((i) => (i.tipo === 'pizza'
+      ? i.sabores?.length > 0 && i.sabores.length <= (c.tamanhos.find((t) => t.id === i.tamanhoId)?.maxSabores ?? 0)
+        && i.sabores.every((sb) => c.itens.find((it) => it.id === sb.id)?.precos.some((p) => p.tamanhoId === i.tamanhoId))
+      : c.itens.some((it) => it.id === i.itemId))).map((i) => (i.tipo === 'pizza' ? { ...i, preco: precoPizza(c, i.tamanhoId, i.sabores.map((sb) => sb.id)) } : i)));
   }, [c]);
 
   const subtotal = carrinho.reduce((s, i) => s + i.preco * i.qtd, 0);
@@ -282,11 +347,13 @@ export default function Pedido() {
   }, [c, busca]);
 
   const irPara = (tipo) => { setCatAtiva(tipo); refs.current[tipo]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-  const adicionar = ({ item, tamanhoId, tamanho, preco, qtd, obs }) => {
+  const adicionar = (linha) => {
+    const nome = linha.tipo === 'pizza' ? linha.sabores.map((sb) => sb.nome).join(' + ') : linha.nome;
+    const chave = linha.tipo === 'pizza' ? `p|${linha.tamanhoId}|${linha.sabores.map((sb) => sb.id).sort().join(',')}|${linha.obs}` : `i|${linha.itemId}|${linha.obs}`;
     setCarrinho((cs) => {
-      const i = cs.findIndex((x) => x.itemId === item.id && x.tamanhoId === tamanhoId && x.obs === obs);
-      if (i >= 0) return cs.map((x, k) => (k === i ? { ...x, qtd: Math.min(20, x.qtd + qtd) } : x));
-      return [...cs, { itemId: item.id, tipo: item.tipo, tamanhoId, nome: item.nome, tamanho, preco, qtd, obs }];
+      const i = cs.findIndex((x) => x.chave === chave);
+      if (i >= 0) return cs.map((x, k) => (k === i ? { ...x, qtd: Math.min(20, x.qtd + linha.qtd) } : x));
+      return [...cs, { ...linha, chave, nome }];
     });
     setAberto(null);
   };
@@ -311,7 +378,9 @@ export default function Pedido() {
       const r = await api.post('/api/publico/pizza/pedido', {
         nome: f.nome, telefone: f.telefone, tipo: f.tipo, endereco: f.endereco, bairroId: f.tipo === 'ENTREGA' ? Number(f.bairroId) : undefined,
         pagamento: f.pagamento, trocoPara: f.pagamento === 'DINHEIRO' && trocoNum > 0 ? trocoNum : undefined, observacao: f.observacao,
-        itens: carrinho.map((i) => ({ itemId: i.itemId, tamanhoId: i.tamanhoId, qtd: i.qtd, obs: i.obs })),
+        itens: carrinho.map((i) => (i.tipo === 'pizza'
+          ? { sabores: i.sabores.map((sb) => sb.id), tamanhoId: i.tamanhoId, qtd: i.qtd, obs: i.obs }
+          : { itemId: i.itemId, qtd: i.qtd, obs: i.obs })),
       });
       guardar('nsp_cliente', { nome: f.nome, telefone: f.telefone, endereco: f.endereco, bairroId: f.bairroId });
       const completo = { ...r, tipo: f.tipo };
@@ -347,7 +416,7 @@ export default function Pedido() {
             {carrinho.length === 0 && <p className="text-sm text-slate-500">Vazia. <button type="button" className="underline" onClick={() => setTela('cardapio')}>Ver cardápio</button></p>}
             <ul className="divide-y divide-slate-100">
               {carrinho.map((i, k) => (
-                <li key={`${i.itemId}-${i.tamanhoId}-${i.obs}`} className="flex items-center gap-3 py-3">
+                <li key={i.chave} className="flex items-center gap-3 py-3">
                   <Arte tipo={i.tipo} nome={i.nome} className="h-12 w-12 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold">{i.nome}{i.tamanho ? ` · ${i.tamanho}` : ''}</p>
@@ -479,7 +548,9 @@ export default function Pedido() {
       <main className="space-y-6 px-4 pt-3">
         {grupos.map(([tipo, titulo, lista]) => (
           <section key={tipo} ref={(el) => { refs.current[tipo] = el; }} style={{ scrollMarginTop: 120 }}>
-            <h2 className="mb-2 text-lg font-extrabold">{titulo}</h2>
+            <h2 className="text-lg font-extrabold">{titulo}</h2>
+            {tipo === 'pizza' && c.tamanhos.length > 0 && <p className="mb-2 text-xs text-slate-500">{c.tamanhos.map((t) => `${t.nome}: ${t.maxSabores === 1 ? '1 sabor' : `até ${t.maxSabores} sabores`}`).join(' · ')}</p>}
+            {tipo !== 'pizza' && <div className="mb-2" />}
             <ul className="space-y-3">
               {lista.map((i) => {
                 const menor = Math.min(...i.precos.map((p) => p.preco));

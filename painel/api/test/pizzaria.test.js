@@ -35,15 +35,17 @@ beforeEach(async () => {
 });
 
 async function montarCardapio() {
-  const med = (await painelPost('/api/painel/pizzaria/tamanhos', { nome: 'Média', ordem: 1 })).json().id;
-  const gra = (await painelPost('/api/painel/pizzaria/tamanhos', { nome: 'Grande', ordem: 2 })).json().id;
+  const med = (await painelPost('/api/painel/pizzaria/tamanhos', { nome: 'Média', ordem: 1, maxSabores: 2 })).json().id;
+  const gra = (await painelPost('/api/painel/pizzaria/tamanhos', { nome: 'Grande', ordem: 2, maxSabores: 4 })).json().id;
   const pizza = (await painelPost('/api/painel/pizzaria/itens', { tipo: 'pizza', nome: 'Calabresa', precos: [{ tamanhoId: med, preco: 40 }, { tamanhoId: gra, preco: 55.5 }] })).json().id;
+  const mus = (await painelPost('/api/painel/pizzaria/itens', { tipo: 'pizza', nome: 'Mussarela', precos: [{ tamanhoId: med, preco: 36 }, { tamanhoId: gra, preco: 50 }] })).json().id;
+  const port = (await painelPost('/api/painel/pizzaria/itens', { tipo: 'pizza', nome: 'Portuguesa', precos: [{ tamanhoId: gra, preco: 60 }] })).json().id;
   const refri = (await painelPost('/api/painel/pizzaria/itens', { tipo: 'bebida', nome: 'Refri 2L', precos: [{ tamanhoId: null, preco: 12 }] })).json().id;
   const bairro = (await painelPost('/api/painel/pizzaria/bairros', { nome: 'Centro', taxa: 6 })).json().id;
   await painelPost('/api/painel/pizzaria/config', {
     aberta: true, nome: 'Pizza da Casa', aviso: '', retirada: true, entrega: true, pagPix: true, pagDinheiro: true, pagCartao: true, pedidoMinimo: 30, tempoEstimado: '40 min',
   });
-  return { med, gra, pizza, refri, bairro };
+  return { med, gra, pizza, mus, port, refri, bairro };
 }
 
 const pedidoBase = (c, extra = {}) => ({
@@ -59,7 +61,7 @@ describe('pizzaria online', () => {
     expect(r.statusCode).toBe(200);
     const d = r.json();
     expect(d.aberta).toBe(true);
-    expect(d.itens.map((i) => i.nome)).toEqual(['Calabresa', 'Refri 2L']);
+    expect(d.itens.map((i) => i.nome)).toEqual(['Calabresa', 'Mussarela', 'Portuguesa', 'Refri 2L']);
     expect(d.itens[0].precos).toHaveLength(2);
     expect(d.pagamentos.pix).toBe(true);
     expect(d.bairros[0]).toEqual({ id: c.bairro, nome: 'Centro', taxa: 6 });
@@ -75,6 +77,27 @@ describe('pizzaria online', () => {
     expect(lista).toHaveLength(1);
     expect(lista[0]).toMatchObject({ status: 'NOVO', nome: 'Ana', telefone: '77999991234', bairro: 'Centro', taxaEntrega: 6, total: 129, pago: false, trocoPara: 200 });
     expect(lista[0].itens[0]).toMatchObject({ nome: 'Calabresa', tamanho: 'Grande', qtd: 2, preco: 55.5 });
+  });
+
+  it('sabores: o tamanho limita quantos, e o preço é o do maior sabor (ou a média, se configurado)', async () => {
+    const c = await montarCardapio();
+    const post = (itens) => app.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: pedidoBase(c, { tipo: 'RETIRADA', endereco: '', bairroId: undefined, itens }) });
+    // grande com 3 sabores (Calabresa 55,50 / Mussarela 50 / Portuguesa 60): maior = 60
+    const g = await post([{ sabores: [c.pizza, c.mus, c.port], tamanhoId: c.gra, qtd: 1 }]);
+    expect(g.statusCode).toBe(200);
+    expect(g.json().total).toBe(60);
+    const lista = (await painelGet('/api/painel/pizzaria/pedidos')).json().pedidos;
+    expect(lista[0].itens[0]).toMatchObject({ nome: 'Calabresa + Mussarela + Portuguesa', tamanho: 'Grande', sabores: ['Calabresa', 'Mussarela', 'Portuguesa'], preco: 60 });
+    // média aceita 2, não 3; sabor sem preço no tamanho; repetido conta uma vez
+    expect((await post([{ sabores: [c.pizza, c.mus, c.port], tamanhoId: c.med, qtd: 1 }])).json().mensagem).toMatch(/até 2 sabores/);
+    expect((await post([{ sabores: [c.pizza, c.port], tamanhoId: c.med, qtd: 1 }])).json().mensagem).toMatch(/não está disponível/);
+    expect((await post([{ sabores: [c.pizza, c.pizza], tamanhoId: c.med, qtd: 1 }])).json().total).toBe(40);
+    // média de preços
+    await painelPost('/api/painel/pizzaria/config', {
+      aberta: true, nome: 'Pizza da Casa', aviso: '', retirada: true, entrega: true, pagPix: true, pagDinheiro: true, pagCartao: true, pedidoMinimo: 0, tempoEstimado: '', precoSabores: 'MEDIA',
+    });
+    expect((await post([{ sabores: [c.pizza, c.mus], tamanhoId: c.med, qtd: 2 }])).json().total).toBe(76);   // (40+36)/2 = 38 × 2
+    expect((await app.inject({ method: 'GET', url: '/api/publico/pizza/cardapio' })).json().tamanhos.find((t) => t.id === c.gra).maxSabores).toBe(4);
   });
 
   it('quem pede entra na fila de cadastro de clientes da loja, uma vez por telefone', async () => {
@@ -161,6 +184,6 @@ describe('pizzaria online', () => {
     const c = await montarCardapio();
     await painelPost('/api/painel/pizzaria/itens', { id: c.refri, tipo: 'bebida', nome: 'Refri 2L', ativo: false, precos: [{ tamanhoId: null, preco: 12 }] });
     const d = (await app.inject({ method: 'GET', url: '/api/publico/pizza/cardapio' })).json();
-    expect(d.itens.map((i) => i.nome)).toEqual(['Calabresa']);
+    expect(d.itens.map((i) => i.nome)).toEqual(['Calabresa', 'Mussarela', 'Portuguesa']);
   });
 });
