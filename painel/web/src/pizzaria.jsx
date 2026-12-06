@@ -53,7 +53,7 @@ function CartaoPedido({ p, posicao, podeAgir, agir }) {
           chegou {horaBr(p.criadoEm)}{['NOVO', 'EM_PREPARO'].includes(p.status) && <b className="text-slate-700"> · há {decorrido(p.criadoEm)}</b>}
         </span>
       </div>
-      <div className="mt-2"><SeloPagamento p={p} /> <span className="ml-1 rounded bg-slate-100 px-2 py-1 text-xs font-semibold">{p.tipo === 'ENTREGA' ? 'ENTREGA' : 'RETIRADA'}</span></div>
+      <div className="mt-2"><SeloPagamento p={p} /> <span className={`ml-1 inline-block rounded px-2 py-1 text-xs font-bold text-white ${p.tipo === 'ENTREGA' ? 'bg-violet-700' : 'bg-slate-800'}`}>{p.tipo === 'ENTREGA' ? 'ENTREGAR NO ENDEREÇO' : 'CLIENTE RETIRA NA LOJA'}</span></div>
       <p className="mt-1 text-sm text-slate-600">{p.tipo === 'ENTREGA' ? `${p.endereco} — ${p.bairro}` : 'Cliente retira na loja'}</p>
       <ul className="mt-2 text-sm">
         {p.itens.map((i, k) => <li key={k}>{i.qtd}× {i.sabores?.length > 1 ? `Pizza ${i.tamanho}: ${i.sabores.map((sb) => `1/${i.sabores.length} ${sb}`).join(', ')}` : `${i.nome}${i.tamanho ? ` (${i.tamanho})` : ''}`}{i.obs ? ` — ${i.obs}` : ''}</li>)}
