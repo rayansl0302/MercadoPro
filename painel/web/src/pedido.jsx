@@ -1,60 +1,242 @@
-// Página pública de pedidos da pizzaria (/pizza): sem login. O preço mostrado aqui é só informativo: o servidor recalcula tudo.
-import { useEffect, useMemo, useState } from 'react';
+// Página pública de pedidos da NSP Comercial de Alimentos (/pizza): sem login, pensada para o celular.
+// O preço mostrado aqui é só informativo: o servidor recalcula tudo a partir do cadastro.
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, moeda } from './api.js';
 
-const ROTULO_STATUS = { NOVO: 'Pedido recebido', EM_PREPARO: 'Em preparo', SAIU: 'Saiu para entrega', ENTREGUE: 'Entregue', CANCELADO: 'Cancelado' };
-const campo = 'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm';
+// ------------------------------------------------------------------ utilidades
+const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem armazenamento */ } };
+const ler = (k, padrao) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : padrao; } catch { return padrao; } };
+const limpar = (k) => { try { localStorage.removeItem(k); } catch { /* sem armazenamento */ } };
+const soNumeros = (v) => String(v).replace(/\D/g, '');
+const mascaraTelefone = (v) => {
+  const n = soNumeros(v).slice(0, 11);
+  if (n.length <= 2) return n;
+  if (n.length <= 6) return `(${n.slice(0, 2)}) ${n.slice(2)}`;
+  if (n.length <= 10) return `(${n.slice(0, 2)}) ${n.slice(2, 6)}-${n.slice(6)}`;
+  return `(${n.slice(0, 2)}) ${n.slice(2, 7)}-${n.slice(7)}`;
+};
+const semAcento = (t) => String(t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-function Acompanhar({ resposta, tipo }) {
+// ------------------------------------------------------------------ ilustrações (provisórias, até entrarem as fotos reais)
+const COBERTURAS = [
+  [/calabresa/, ['#b3392f', '#8e2a22'], 'rodelas'],
+  [/frango|catupiry/, ['#e9c98a', '#d9a95a'], 'tiras'],
+  [/portuguesa|presunto/, ['#e58f8f', '#c96a6a'], 'rodelas'],
+  [/margherita|manjeric/, ['#2f8f46', '#1f6b32'], 'folhas'],
+  [/bacon/, ['#b5523b', '#8a3a28'], 'tiras'],
+  [/mussarela|queijo/, ['#fff0b3', '#f4d36b'], 'pontos'],
+  [/chocolate|brigadeiro/, ['#5b3a29', '#3d2418'], 'pontos'],
+];
+function hash(s) { let h = 0; for (let i = 0; i < s.length; i += 1) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h; }
+
+function Arte({ tipo, nome, className = '' }) {
+  const id = useMemo(() => `a${hash(nome)}`, [nome]);
+  if (tipo === 'pizza') {
+    const n = semAcento(nome);
+    const achado = COBERTURAS.find(([re]) => re.test(n));
+    const cores = achado ? achado[1] : ['#d9533f', '#b53a2a'];
+    const modo = achado ? achado[2] : 'rodelas';
+    const h = hash(nome);
+    const pecas = Array.from({ length: 11 }, (_, i) => {
+      const ang = ((i * 137 + (h % 90)) % 360) * (Math.PI / 180);
+      const r = 14 + ((i * 19 + (h % 13)) % 30);
+      return { x: 60 + Math.cos(ang) * r, y: 60 + Math.sin(ang) * r, g: (i * 41 + h) % 360 };
+    });
+    return (
+      <svg viewBox="0 0 120 120" className={className} role="img" aria-label={`Ilustração de pizza ${nome}`}>
+        <defs><radialGradient id={`${id}m`}><stop offset="0" stopColor="#f6c453" /><stop offset="1" stopColor="#e0962a" /></radialGradient></defs>
+        <circle cx="60" cy="60" r="56" fill="#c98a3f" /><circle cx="60" cy="60" r="50" fill="#e9b25c" />
+        <circle cx="60" cy="60" r="45" fill="#d4402b" /><circle cx="60" cy="60" r="42" fill={`url(#${id}m)`} />
+        {pecas.map((p, i) => {
+          if (modo === 'tiras') return <rect key={i} x={p.x - 6} y={p.y - 2} width="12" height="4.5" rx="2" fill={cores[i % 2]} transform={`rotate(${p.g} ${p.x} ${p.y})`} />;
+          if (modo === 'folhas') return <ellipse key={i} cx={p.x} cy={p.y} rx="5.5" ry="3" fill={cores[i % 2]} transform={`rotate(${p.g} ${p.x} ${p.y})`} />;
+          if (modo === 'pontos') return <circle key={i} cx={p.x} cy={p.y} r="3.4" fill={cores[i % 2]} opacity="0.9" />;
+          return <circle key={i} cx={p.x} cy={p.y} r="6" fill={cores[0]} stroke={cores[1]} strokeWidth="1.2" />;
+        })}
+      </svg>
+    );
+  }
+  if (tipo === 'bebida') {
+    return (
+      <svg viewBox="0 0 120 120" className={className} role="img" aria-label={`Ilustração de ${nome}`}>
+        <rect x="44" y="14" width="32" height="10" rx="3" fill="#7a4b2a" />
+        <path d="M46 24h28v14c10 8 13 18 13 30v36a8 8 0 0 1-8 8H41a8 8 0 0 1-8-8V68c0-12 3-22 13-30z" fill="#e8f1f7" stroke="#b6c9d6" strokeWidth="2" />
+        <path d="M37 66h46v38a4 4 0 0 1-4 4H41a4 4 0 0 1-4-4z" fill="#c8102e" /><rect x="37" y="76" width="46" height="14" fill="#fff" opacity="0.9" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 120 120" className={className} role="img" aria-label={`Ilustração de ${nome}`}>
+      <circle cx="60" cy="60" r="52" fill="#fde7c4" /><path d="M30 52h60l-6 38a6 6 0 0 1-6 5H42a6 6 0 0 1-6-5z" fill="#e9b25c" /><rect x="26" y="44" width="68" height="10" rx="5" fill="#c98a3f" />
+    </svg>
+  );
+}
+
+function Marca({ pequeno = false }) {
+  return (
+    <div className="flex items-center gap-3">
+      <div className={`flex shrink-0 items-center justify-center rounded-full bg-white font-black tracking-tight text-nsp ${pequeno ? 'h-9 w-9 text-sm' : 'h-14 w-14 text-xl'}`}>NSP</div>
+      <div className="leading-tight">
+        <p className={`font-extrabold ${pequeno ? 'text-sm' : 'text-lg'}`}>NSP</p>
+        <p className={`${pequeno ? 'text-[11px]' : 'text-xs'} opacity-90`}>Comercial de Alimentos</p>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ acompanhamento do pedido
+const ETAPAS = {
+  ENTREGA: [['NOVO', 'Pedido recebido'], ['EM_PREPARO', 'Preparando'], ['SAIU', 'Saiu para entrega'], ['ENTREGUE', 'Entregue']],
+  RETIRADA: [['NOVO', 'Pedido recebido'], ['EM_PREPARO', 'Preparando'], ['SAIU', 'Pronto para retirar'], ['ENTREGUE', 'Retirado']],
+};
+
+function Acompanhar({ resposta, tipo, aoNovo }) {
   const [st, setSt] = useState(null);
   const [copiado, setCopiado] = useState(false);
   useEffect(() => {
     const buscar = () => api.get(`/api/publico/pizza/pedido/${resposta.codigo}`).then(setSt).catch(() => {});
     buscar();
-    const t = setInterval(buscar, 10000);
+    const t = setInterval(buscar, 8000);
     return () => clearInterval(t);
   }, [resposta.codigo]);
+  const etapas = ETAPAS[tipo] ?? ETAPAS.ENTREGA;
+  const atual = Math.max(0, etapas.findIndex(([s]) => s === (st?.status ?? 'NOVO')));
+  const cancelado = st?.status === 'CANCELADO';
+  const final = cancelado || st?.status === 'ENTREGUE';
+  useEffect(() => { if (final) limpar('nsp_pedido'); }, [final]);
   const pagoPix = resposta.pagamento === 'PIX' && st?.pago;
+  const copiar = async () => { try { await navigator.clipboard.writeText(resposta.pix.copiaECola); setCopiado(true); setTimeout(() => setCopiado(false), 2500); } catch { /* copie manualmente */ } };
   return (
-    <div className="mx-auto max-w-md space-y-4 p-4">
-      <div className="rounded-2xl bg-white p-5 text-center shadow ring-1 ring-slate-200">
-        <p className="text-sm text-slate-500">Seu pedido</p>
-        <p className="text-3xl font-bold tracking-widest">{resposta.codigo}</p>
-        <p className="mt-2 text-lg font-medium">{ROTULO_STATUS[st?.status ?? 'NOVO']}</p>
-        <p className="text-sm text-slate-500">Total {moeda(resposta.total)} · {tipo === 'ENTREGA' ? 'entrega' : 'retirada'}</p>
-        <p className="mt-2 text-xs text-slate-500">Guarde o código: ele acompanha o pedido. Esta tela atualiza sozinha.</p>
-      </div>
-      {resposta.pagamento === 'PIX' && (
-        <div className="rounded-2xl bg-white p-5 text-center shadow ring-1 ring-slate-200">
-          {pagoPix ? <p className="font-medium text-emerald-700">Pix recebido. Obrigado!</p> : (
-            <>
-              <p className="mb-2 font-medium">Pague com Pix para confirmar</p>
-              {resposta.pix?.qrBase64 && <img alt="QR Code Pix" className="mx-auto h-48 w-48" src={`data:image/png;base64,${resposta.pix.qrBase64}`} />}
-              <textarea readOnly className="mt-2 h-20 w-full rounded border border-slate-300 p-2 text-xs" value={resposta.pix?.copiaECola ?? ''} />
-              <button type="button" className="mt-2 w-full rounded-lg bg-marca py-2 text-sm font-medium text-white"
-                onClick={async () => { try { await navigator.clipboard.writeText(resposta.pix.copiaECola); setCopiado(true); setTimeout(() => setCopiado(false), 2000); } catch { /* copie manualmente */ } }}>
-                {copiado ? 'Copiado!' : 'Copiar código Pix'}
-              </button>
-              <p className="mt-2 text-xs text-slate-500">O Pix vale por 30 minutos.</p>
-            </>
-          )}
+    <div className="mx-auto min-h-screen max-w-md bg-nsp-creme">
+      <header className="bg-nsp px-4 py-4 text-white"><Marca pequeno /></header>
+      <div className="space-y-4 p-4">
+        <div className="rounded-2xl bg-white p-5 text-center shadow-sm ring-1 ring-black/5">
+          <p className="text-sm text-slate-500">Código do seu pedido</p>
+          <p className="text-4xl font-black tracking-[0.3em] text-nsp">{resposta.codigo}</p>
+          <p className="mt-1 text-sm text-slate-500">Total {moeda(resposta.total)} · {tipo === 'ENTREGA' ? 'entrega' : 'retirada na loja'}</p>
         </div>
-      )}
-      {resposta.pagamento !== 'PIX' && <p className="text-center text-sm text-slate-600">Pagamento {resposta.pagamento === 'DINHEIRO' ? 'em dinheiro' : 'no cartão'} {tipo === 'ENTREGA' ? 'na entrega' : 'na retirada'}.</p>}
+
+        {cancelado ? (
+          <div className="rounded-2xl bg-red-50 p-4 text-center text-red-800">Este pedido foi cancelado. Se foi engano, faça um novo pedido ou fale com a loja.</div>
+        ) : (
+          <ol className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-black/5" aria-label="Andamento do pedido">
+            {etapas.map(([s, nome], i) => (
+              <li key={s} className="flex gap-3">
+                <div className="flex flex-col items-center">
+                  <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${i < atual ? 'bg-emerald-500 text-white' : i === atual ? 'bg-nsp text-white ring-4 ring-nsp-claro' : 'bg-slate-200 text-slate-500'}`}>{i < atual ? '✓' : i + 1}</span>
+                  {i < etapas.length - 1 && <span className={`my-1 w-0.5 flex-1 ${i < atual ? 'bg-emerald-400' : 'bg-slate-200'}`} style={{ minHeight: 22 }} />}
+                </div>
+                <p className={`pb-4 pt-0.5 text-sm ${i === atual ? 'font-semibold text-slate-900' : i < atual ? 'text-slate-600' : 'text-slate-400'}`}>{nome}</p>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        {resposta.pagamento === 'PIX' && !cancelado && (
+          <div className="rounded-2xl bg-white p-5 text-center shadow-sm ring-1 ring-black/5">
+            {pagoPix ? <p className="font-semibold text-emerald-700">✓ Pix recebido. Obrigado!</p> : (
+              <>
+                <p className="font-semibold">Pague com Pix para confirmar</p>
+                {resposta.pix?.qrBase64 && <img alt="QR Code do Pix" className="mx-auto my-3 h-48 w-48" src={`data:image/png;base64,${resposta.pix.qrBase64}`} />}
+                <p className="break-all rounded-lg bg-slate-50 p-2 text-[11px] text-slate-600">{resposta.pix?.copiaECola}</p>
+                <button type="button" onClick={copiar} className="mt-3 w-full rounded-xl bg-nsp py-3 font-semibold text-white active:scale-[0.99]">{copiado ? 'Código copiado!' : 'Copiar código Pix'}</button>
+                <p className="mt-2 text-xs text-slate-500">Abra o app do seu banco, escolha Pix copia e cola. O Pix vale por 30 minutos e esta tela confirma sozinha.</p>
+              </>
+            )}
+          </div>
+        )}
+        {resposta.pagamento !== 'PIX' && !cancelado && (
+          <p className="rounded-2xl bg-white p-4 text-center text-sm text-slate-600 shadow-sm ring-1 ring-black/5">
+            Pagamento {resposta.pagamento === 'DINHEIRO' ? 'em dinheiro' : 'no cartão'} {tipo === 'ENTREGA' ? 'na entrega' : 'na retirada'}.
+          </p>
+        )}
+        <p className="text-center text-xs text-slate-500">Esta tela atualiza sozinha. Guarde o código.</p>
+        <button type="button" onClick={aoNovo} className="w-full rounded-xl border border-nsp py-3 font-semibold text-nsp">{final ? 'Fazer um novo pedido' : 'Voltar ao cardápio'}</button>
+      </div>
     </div>
   );
 }
 
+// ------------------------------------------------------------------ escolha do item (folha de baixo)
+function Folha({ item, c, aoAdicionar, aoFechar }) {
+  const meio = Math.floor((item.precos.length - 1) / 2);
+  const [tam, setTam] = useState(item.precos[meio]?.tamanhoId ?? null);
+  const [qtd, setQtd] = useState(1);
+  const [obs, setObs] = useState('');
+  useEffect(() => {
+    document.body.style.overflow = 'hidden';
+    const esc = (e) => { if (e.key === 'Escape') aoFechar(); };
+    window.addEventListener('keydown', esc);
+    return () => { document.body.style.overflow = ''; window.removeEventListener('keydown', esc); };
+  }, [aoFechar]);
+  const preco = item.precos.find((p) => p.tamanhoId === tam)?.preco ?? item.precos[0].preco;
+  const nomeTam = (id) => c.tamanhos.find((t) => t.id === id)?.nome ?? '';
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={aoFechar} role="dialog" aria-modal="true" aria-label={item.nome}>
+      <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
+        <div className="relative bg-nsp-creme p-4">
+          <button type="button" onClick={aoFechar} aria-label="Fechar" className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-lg shadow">×</button>
+          <Arte tipo={item.tipo} nome={item.nome} className="mx-auto h-40 w-40" />
+        </div>
+        <div className="space-y-4 p-4">
+          <div>
+            <h2 className="text-xl font-extrabold">{item.nome}</h2>
+            {item.descricao && <p className="mt-1 text-sm text-slate-600">{item.descricao}</p>}
+          </div>
+          {item.tipo === 'pizza' && (
+            <fieldset>
+              <legend className="mb-2 text-sm font-semibold">Escolha o tamanho</legend>
+              <div className="grid gap-2">
+                {item.precos.map((p) => (
+                  <label key={p.tamanhoId} className={`flex cursor-pointer items-center justify-between rounded-xl border-2 px-4 py-3 ${tam === p.tamanhoId ? 'border-nsp bg-nsp-claro' : 'border-slate-200'}`}>
+                    <span className="flex items-center gap-3"><input type="radio" name="tam" className="accent-[#c8102e]" checked={tam === p.tamanhoId} onChange={() => setTam(p.tamanhoId)} /><span className="font-medium">{nomeTam(p.tamanhoId)}</span></span>
+                    <span className="font-semibold">{moeda(p.preco)}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+          <label className="block text-sm font-semibold">Alguma observação?
+            <textarea className="mt-1 w-full rounded-xl border border-slate-300 p-3 text-sm font-normal" rows={2} maxLength={150} placeholder="Ex.: sem cebola, bem passada…" value={obs} onChange={(e) => setObs(e.target.value)} />
+          </label>
+        </div>
+        <div className="sticky bottom-0 flex items-center gap-3 border-t border-slate-100 bg-white p-4">
+          <div className="flex items-center rounded-xl border border-slate-300">
+            <button type="button" className="h-11 w-11 text-xl" aria-label="Diminuir" onClick={() => setQtd((q) => Math.max(1, q - 1))}>−</button>
+            <span className="w-8 text-center font-semibold" aria-live="polite">{qtd}</span>
+            <button type="button" className="h-11 w-11 text-xl" aria-label="Aumentar" onClick={() => setQtd((q) => Math.min(20, q + 1))}>+</button>
+          </div>
+          <button type="button" disabled={!c.aberta} onClick={() => aoAdicionar({ item, tamanhoId: item.tipo === 'pizza' ? tam : null, tamanho: item.tipo === 'pizza' ? nomeTam(tam) : '', preco, qtd, obs: obs.trim() })}
+            className="h-11 flex-1 rounded-xl bg-nsp font-semibold text-white disabled:opacity-50 active:scale-[0.99]">
+            {c.aberta ? `Adicionar · ${moeda(preco * qtd)}` : 'Loja fechada'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ página
+const FORMAS = { PIX: ['Pix', 'Pague agora, confirmação na hora'], DINHEIRO: ['Dinheiro', 'Pague quando receber'], CARTAO: ['Cartão', 'Débito ou crédito na máquina'] };
+
 export default function Pedido() {
   const [c, setC] = useState(null);
+  const [erroCarga, setErroCarga] = useState('');
+  const [carrinho, setCarrinho] = useState(() => ler('nsp_carrinho', []));
+  const [tela, setTela] = useState('cardapio');
+  const [aberto, setAberto] = useState(null);
+  const [busca, setBusca] = useState('');
+  const [catAtiva, setCatAtiva] = useState('pizza');
+  const [f, setF] = useState(() => ({ nome: '', telefone: '', endereco: '', bairroId: '', ...ler('nsp_cliente', {}), tipo: 'ENTREGA', pagamento: '', trocoPara: '', observacao: '' }));
   const [erro, setErro] = useState('');
-  const [carrinho, setCarrinho] = useState([]);   // { itemId, tamanhoId, nome, tamanho, preco, qtd }
-  const [passo, setPasso] = useState('cardapio');
-  const [f, setF] = useState({ nome: '', telefone: '', tipo: 'ENTREGA', endereco: '', bairroId: '', pagamento: '', trocoPara: '', observacao: '' });
   const [enviando, setEnviando] = useState(false);
-  const [resposta, setResposta] = useState(null);
+  const [resposta, setResposta] = useState(() => ler('nsp_pedido', null));
+  const [tentou, setTentou] = useState(false);
+  const refs = useRef({});
 
-  useEffect(() => { api.get('/api/publico/pizza/cardapio').then(setC).catch((e) => setErro(e.message)); }, []);
+  useEffect(() => { document.title = 'NSP Comercial de Alimentos — Peça online'; }, []);
+  useEffect(() => { api.get('/api/publico/pizza/cardapio').then(setC).catch((e) => setErroCarga(e.message)); }, []);
+  useEffect(() => { guardar('nsp_carrinho', carrinho); }, [carrinho]);
   useEffect(() => {
     if (!c) return;
     setF((x) => ({
@@ -62,138 +244,256 @@ export default function Pedido() {
       tipo: x.tipo === 'ENTREGA' && !c.entrega ? 'RETIRADA' : x.tipo === 'RETIRADA' && !c.retirada ? 'ENTREGA' : x.tipo,
       pagamento: x.pagamento || (c.pagamentos.pix ? 'PIX' : c.pagamentos.dinheiro ? 'DINHEIRO' : 'CARTAO'),
     }));
+    // tira da sacola o que saiu do cardápio ou mudou de tamanho
+    setCarrinho((cs) => cs.filter((i) => c.itens.some((it) => it.id === i.itemId && it.precos.some((p) => p.tamanhoId === i.tamanhoId))));
   }, [c]);
 
-  const subtotal = useMemo(() => carrinho.reduce((s, i) => s + i.preco * i.qtd, 0), [carrinho]);
+  const subtotal = carrinho.reduce((s, i) => s + i.preco * i.qtd, 0);
+  const qtdTotal = carrinho.reduce((s, i) => s + i.qtd, 0);
   const bairro = c?.bairros.find((b) => String(b.id) === String(f.bairroId));
   const taxa = f.tipo === 'ENTREGA' && bairro ? bairro.taxa : 0;
   const total = subtotal + taxa;
-  const qtdTotal = carrinho.reduce((s, i) => s + i.qtd, 0);
+  const faltaMinimo = c ? Math.max(0, c.pedidoMinimo - subtotal) : 0;
 
-  const adicionar = (item, tamanhoId, preco) => {
-    const tam = c.tamanhos.find((t) => t.id === tamanhoId)?.nome ?? '';
+  const grupos = useMemo(() => {
+    if (!c) return [];
+    const q = semAcento(busca.trim());
+    return [['pizza', 'Pizzas'], ['bebida', 'Bebidas'], ['outro', 'Outros']]
+      .map(([tipo, titulo]) => [tipo, titulo, c.itens.filter((i) => i.tipo === tipo && (!q || semAcento(`${i.nome} ${i.descricao}`).includes(q)))])
+      .filter(([, , l]) => l.length);
+  }, [c, busca]);
+
+  const irPara = (tipo) => { setCatAtiva(tipo); refs.current[tipo]?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const adicionar = ({ item, tamanhoId, tamanho, preco, qtd, obs }) => {
     setCarrinho((cs) => {
-      const i = cs.findIndex((x) => x.itemId === item.id && x.tamanhoId === tamanhoId);
-      if (i >= 0) return cs.map((x, k) => (k === i ? { ...x, qtd: Math.min(20, x.qtd + 1) } : x));
-      return [...cs, { itemId: item.id, tamanhoId, nome: item.nome, tamanho: tam, preco, qtd: 1 }];
+      const i = cs.findIndex((x) => x.itemId === item.id && x.tamanhoId === tamanhoId && x.obs === obs);
+      if (i >= 0) return cs.map((x, k) => (k === i ? { ...x, qtd: Math.min(20, x.qtd + qtd) } : x));
+      return [...cs, { itemId: item.id, tipo: item.tipo, tamanhoId, nome: item.nome, tamanho, preco, qtd, obs }];
     });
+    setAberto(null);
   };
-  const mudarQtd = (i, d) => setCarrinho((cs) => cs.map((x, k) => (k === i ? { ...x, qtd: x.qtd + d } : x)).filter((x) => x.qtd > 0));
+  const mudarQtd = (k, d) => setCarrinho((cs) => cs.map((x, i) => (i === k ? { ...x, qtd: Math.min(20, x.qtd + d) } : x)).filter((x) => x.qtd > 0));
+
+  const problemas = [];
+  if (!carrinho.length) problemas.push('Sua sacola está vazia.');
+  if (f.nome.trim().length < 2) problemas.push('Informe seu nome.');
+  if (soNumeros(f.telefone).length < 10) problemas.push('Informe o WhatsApp com DDD.');
+  if (f.tipo === 'ENTREGA' && !f.bairroId) problemas.push('Escolha o bairro.');
+  if (f.tipo === 'ENTREGA' && f.endereco.trim().length < 5) problemas.push('Informe rua e número.');
+  if (faltaMinimo > 0) problemas.push(`Faltam ${moeda(faltaMinimo)} para o pedido mínimo.`);
+  const trocoNum = Number(String(f.trocoPara).replace(',', '.')) || 0;
+  if (f.pagamento === 'DINHEIRO' && trocoNum > 0 && trocoNum < total) problemas.push('O valor para troco é menor que o total.');
 
   const enviar = async (e) => {
     e.preventDefault();
+    setTentou(true);
+    if (problemas.length) { setErro(problemas[0]); return; }
     setEnviando(true); setErro('');
     try {
       const r = await api.post('/api/publico/pizza/pedido', {
-        nome: f.nome, telefone: f.telefone, tipo: f.tipo, endereco: f.endereco, bairroId: f.tipo === 'ENTREGA' ? Number(f.bairroId) || undefined : undefined,
-        pagamento: f.pagamento, trocoPara: f.pagamento === 'DINHEIRO' && f.trocoPara ? Number(String(f.trocoPara).replace(',', '.')) : undefined, observacao: f.observacao,
-        itens: carrinho.map((i) => ({ itemId: i.itemId, tamanhoId: i.tamanhoId, qtd: i.qtd })),
+        nome: f.nome, telefone: f.telefone, tipo: f.tipo, endereco: f.endereco, bairroId: f.tipo === 'ENTREGA' ? Number(f.bairroId) : undefined,
+        pagamento: f.pagamento, trocoPara: f.pagamento === 'DINHEIRO' && trocoNum > 0 ? trocoNum : undefined, observacao: f.observacao,
+        itens: carrinho.map((i) => ({ itemId: i.itemId, tamanhoId: i.tamanhoId, qtd: i.qtd, obs: i.obs })),
       });
-      setResposta(r);
+      guardar('nsp_cliente', { nome: f.nome, telefone: f.telefone, endereco: f.endereco, bairroId: f.bairroId });
+      const completo = { ...r, tipo: f.tipo };
+      guardar('nsp_pedido', completo);
+      setResposta(completo); setCarrinho([]); setTela('cardapio');
     } catch (x) { setErro(x.message); } finally { setEnviando(false); }
   };
 
-  if (erro && !c) return <p className="p-6 text-center text-red-700">{erro}</p>;
-  if (!c) return null;
-  if (resposta) return <Acompanhar resposta={resposta} tipo={f.tipo} />;
+  if (erroCarga && !c) return <div className="p-8 text-center"><p className="text-red-700">{erroCarga}</p><button type="button" className="mt-3 underline" onClick={() => window.location.reload()}>Tentar de novo</button></div>;
+  if (!c) {
+    return (
+      <div className="mx-auto max-w-2xl animate-pulse">
+        <div className="h-36 bg-nsp" />
+        <div className="space-y-3 p-4">{[1, 2, 3].map((n) => <div key={n} className="h-28 rounded-2xl bg-slate-200" />)}</div>
+      </div>
+    );
+  }
+  if (resposta) return <Acompanhar resposta={resposta} tipo={resposta.tipo ?? 'ENTREGA'} aoNovo={() => { limpar('nsp_pedido'); setResposta(null); }} />;
 
-  const grupos = [['pizza', 'Pizzas'], ['bebida', 'Bebidas'], ['outro', 'Outros']];
-  return (
-    <div className="mx-auto max-w-2xl pb-28">
-      <header className="bg-marca px-4 py-5 text-white">
-        <h1 className="text-xl font-bold">{c.nome}</h1>
-        <p className="text-sm opacity-90">{c.aberta ? `Aberto agora${c.tempoEstimado ? ` · ${c.tempoEstimado}` : ''}` : 'Fechado no momento'}</p>
-        {c.aviso && <p className="mt-1 text-sm">{c.aviso}</p>}
-      </header>
-      {!c.aberta && <p className="m-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Estamos fechados agora. Você pode ver o cardápio, mas ainda não dá para fazer o pedido.</p>}
+  const campo = (invalido) => `w-full rounded-xl border px-3 py-3 text-base ${invalido ? 'border-red-400 bg-red-50' : 'border-slate-300'}`;
 
-      {passo === 'cardapio' && (
-        <div className="space-y-5 p-4">
-          {grupos.map(([tipo, titulo]) => {
-            const itens = c.itens.filter((i) => i.tipo === tipo);
-            if (!itens.length) return null;
-            return (
-              <section key={tipo}>
-                <h2 className="mb-2 text-lg font-semibold">{titulo}</h2>
-                <ul className="space-y-3">
-                  {itens.map((i) => (
-                    <li key={i.id} className="rounded-xl bg-white p-3 shadow-sm ring-1 ring-slate-200">
-                      <p className="font-medium">{i.nome}</p>
-                      {i.descricao && <p className="text-sm text-slate-500">{i.descricao}</p>}
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {i.precos.map((p) => (
-                          <button key={p.tamanhoId ?? 'u'} type="button" disabled={!c.aberta} onClick={() => adicionar(i, p.tamanhoId, p.preco)}
-                            className="rounded-lg border border-marca px-3 py-1.5 text-sm text-marca-escuro hover:bg-marca-claro disabled:opacity-40">
-                            {p.tamanhoId ? `${c.tamanhos.find((t) => t.id === p.tamanhoId)?.nome ?? ''} · ` : ''}{moeda(p.preco)} +
-                          </button>
-                        ))}
-                      </div>
-                    </li>
+  // ---------------------------------------------------------------- finalizar
+  if (tela === 'finalizar') {
+    return (
+      <form onSubmit={enviar} className="mx-auto min-h-screen max-w-lg bg-nsp-creme pb-32" noValidate>
+        <header className="sticky top-0 z-20 flex items-center gap-2 bg-nsp px-3 py-3 text-white">
+          <button type="button" onClick={() => setTela('cardapio')} aria-label="Voltar ao cardápio" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-lg">←</button>
+          <h1 className="font-bold">Finalizar pedido</h1>
+        </header>
+        <div className="space-y-4 p-4">
+          <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+            <h2 className="mb-2 font-bold">Sua sacola</h2>
+            {carrinho.length === 0 && <p className="text-sm text-slate-500">Vazia. <button type="button" className="underline" onClick={() => setTela('cardapio')}>Ver cardápio</button></p>}
+            <ul className="divide-y divide-slate-100">
+              {carrinho.map((i, k) => (
+                <li key={`${i.itemId}-${i.tamanhoId}-${i.obs}`} className="flex items-center gap-3 py-3">
+                  <Arte tipo={i.tipo} nome={i.nome} className="h-12 w-12 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold">{i.nome}{i.tamanho ? ` · ${i.tamanho}` : ''}</p>
+                    {i.obs && <p className="truncate text-xs text-slate-500">{i.obs}</p>}
+                    <p className="text-sm text-slate-600">{moeda(i.preco * i.qtd)}</p>
+                  </div>
+                  <div className="flex items-center rounded-lg border border-slate-300">
+                    <button type="button" className="h-9 w-9" aria-label={`Diminuir ${i.nome}`} onClick={() => mudarQtd(k, -1)}>{i.qtd === 1 ? '🗑' : '−'}</button>
+                    <span className="w-6 text-center text-sm font-semibold">{i.qtd}</span>
+                    <button type="button" className="h-9 w-9" aria-label={`Aumentar ${i.nome}`} onClick={() => mudarQtd(k, 1)}>+</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {faltaMinimo > 0 && (
+              <div className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                Pedido mínimo {moeda(c.pedidoMinimo)}: faltam {moeda(faltaMinimo)}.
+                <div className="mt-2 h-1.5 rounded bg-amber-200"><div className="h-1.5 rounded bg-amber-500" style={{ width: `${Math.min(100, (subtotal / c.pedidoMinimo) * 100)}%` }} /></div>
+              </div>
+            )}
+          </section>
+
+          <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+            <h2 className="mb-3 font-bold">Como você quer receber?</h2>
+            <div className="grid grid-cols-2 gap-2" role="radiogroup">
+              {c.entrega && <button type="button" role="radio" aria-checked={f.tipo === 'ENTREGA'} onClick={() => setF({ ...f, tipo: 'ENTREGA' })} className={`rounded-xl border-2 py-3 text-sm font-semibold ${f.tipo === 'ENTREGA' ? 'border-nsp bg-nsp-claro text-nsp-escuro' : 'border-slate-200'}`}>🛵 Entrega</button>}
+              {c.retirada && <button type="button" role="radio" aria-checked={f.tipo === 'RETIRADA'} onClick={() => setF({ ...f, tipo: 'RETIRADA' })} className={`rounded-xl border-2 py-3 text-sm font-semibold ${f.tipo === 'RETIRADA' ? 'border-nsp bg-nsp-claro text-nsp-escuro' : 'border-slate-200'}`}>🏪 Retirar na loja</button>}
+            </div>
+            {f.tipo === 'ENTREGA' ? (
+              <div className="mt-3 space-y-3">
+                <label className="block text-sm font-medium">Bairro
+                  <select className={`${campo(tentou && !f.bairroId)} mt-1`} value={f.bairroId} onChange={(e) => setF({ ...f, bairroId: e.target.value })}>
+                    <option value="">Selecione</option>
+                    {c.bairros.map((b) => <option key={b.id} value={b.id}>{b.nome} — entrega {moeda(b.taxa)}</option>)}
+                  </select>
+                </label>
+                <label className="block text-sm font-medium">Rua, número e complemento
+                  <input className={`${campo(tentou && f.endereco.trim().length < 5)} mt-1`} autoComplete="street-address" value={f.endereco} onChange={(e) => setF({ ...f, endereco: e.target.value })} />
+                </label>
+              </div>
+            ) : <p className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-600">Você retira o pedido na loja. {c.tempoEstimado && `Previsão: ${c.tempoEstimado}.`}</p>}
+          </section>
+
+          <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+            <h2 className="mb-3 font-bold">Seus dados</h2>
+            <div className="space-y-3">
+              <label className="block text-sm font-medium">Nome
+                <input className={`${campo(tentou && f.nome.trim().length < 2)} mt-1`} autoComplete="name" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} />
+              </label>
+              <label className="block text-sm font-medium">WhatsApp
+                <input className={`${campo(tentou && soNumeros(f.telefone).length < 10)} mt-1`} inputMode="tel" autoComplete="tel" placeholder="(00) 00000-0000" value={f.telefone} onChange={(e) => setF({ ...f, telefone: mascaraTelefone(e.target.value) })} />
+              </label>
+              <p className="text-xs text-slate-500">Seus dados ficam salvos neste aparelho para o próximo pedido ser mais rápido.</p>
+            </div>
+          </section>
+
+          <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+            <h2 className="mb-3 font-bold">Pagamento</h2>
+            <div className="space-y-2" role="radiogroup">
+              {Object.entries(FORMAS).filter(([k]) => c.pagamentos[k.toLowerCase()]).map(([k, [nome, dica]]) => (
+                <button key={k} type="button" role="radio" aria-checked={f.pagamento === k} onClick={() => setF({ ...f, pagamento: k })}
+                  className={`flex w-full items-center justify-between rounded-xl border-2 px-4 py-3 text-left ${f.pagamento === k ? 'border-nsp bg-nsp-claro' : 'border-slate-200'}`}>
+                  <span><span className="block font-semibold">{nome}{k !== 'PIX' ? (f.tipo === 'ENTREGA' ? ' na entrega' : ' na retirada') : ''}</span><span className="text-xs text-slate-500">{dica}</span></span>
+                  <span className={`h-5 w-5 rounded-full border-2 ${f.pagamento === k ? 'border-nsp bg-nsp' : 'border-slate-300'}`} />
+                </button>
+              ))}
+            </div>
+            {f.pagamento === 'DINHEIRO' && (
+              <div className="mt-3">
+                <p className="mb-2 text-sm font-medium">Precisa de troco?</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => setF({ ...f, trocoPara: '' })} className={`rounded-full border px-3 py-1.5 text-sm ${!f.trocoPara ? 'border-nsp bg-nsp-claro font-semibold' : 'border-slate-300'}`}>Não preciso</button>
+                  {[50, 100, 200].filter((v) => v >= total).map((v) => (
+                    <button key={v} type="button" onClick={() => setF({ ...f, trocoPara: String(v) })} className={`rounded-full border px-3 py-1.5 text-sm ${Number(f.trocoPara) === v ? 'border-nsp bg-nsp-claro font-semibold' : 'border-slate-300'}`}>Para {moeda(v)}</button>
                   ))}
-                </ul>
-              </section>
-            );
-          })}
-          {c.itens.length === 0 && <p className="text-center text-slate-500">Cardápio em preparação.</p>}
-        </div>
-      )}
+                </div>
+                <input className={`${campo(false)} mt-2`} inputMode="decimal" placeholder="Outro valor (R$)" value={f.trocoPara} onChange={(e) => setF({ ...f, trocoPara: e.target.value })} />
+              </div>
+            )}
+          </section>
 
-      {passo === 'finalizar' && (
-        <form onSubmit={enviar} className="space-y-3 p-4">
-          <h2 className="text-lg font-semibold">Seu pedido</h2>
-          <ul className="divide-y divide-slate-200 rounded-xl bg-white ring-1 ring-slate-200">
-            {carrinho.map((i, k) => (
-              <li key={`${i.itemId}-${i.tamanhoId}`} className="flex items-center justify-between gap-2 p-3 text-sm">
-                <span>{i.nome}{i.tamanho ? ` (${i.tamanho})` : ''}</span>
-                <span className="flex items-center gap-2">
-                  <button type="button" className="h-7 w-7 rounded border" onClick={() => mudarQtd(k, -1)}>−</button>{i.qtd}
-                  <button type="button" className="h-7 w-7 rounded border" onClick={() => mudarQtd(k, 1)}>+</button>
-                  <span className="w-20 text-right">{moeda(i.preco * i.qtd)}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-          <input className={campo} placeholder="Seu nome" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} required />
-          <input className={campo} placeholder="WhatsApp com DDD" inputMode="tel" value={f.telefone} onChange={(e) => setF({ ...f, telefone: e.target.value })} required />
-          <div className="flex gap-2">
-            {c.entrega && <button type="button" onClick={() => setF({ ...f, tipo: 'ENTREGA' })} className={`flex-1 rounded-lg border py-2 text-sm ${f.tipo === 'ENTREGA' ? 'border-marca bg-marca-claro font-medium' : ''}`}>Entrega</button>}
-            {c.retirada && <button type="button" onClick={() => setF({ ...f, tipo: 'RETIRADA' })} className={`flex-1 rounded-lg border py-2 text-sm ${f.tipo === 'RETIRADA' ? 'border-marca bg-marca-claro font-medium' : ''}`}>Retirar na loja</button>}
-          </div>
-          {f.tipo === 'ENTREGA' && (
-            <>
-              <select className={campo} value={f.bairroId} onChange={(e) => setF({ ...f, bairroId: e.target.value })} required>
-                <option value="">Bairro</option>
-                {c.bairros.map((b) => <option key={b.id} value={b.id}>{b.nome} · entrega {moeda(b.taxa)}</option>)}
-              </select>
-              <input className={campo} placeholder="Rua, número e complemento" value={f.endereco} onChange={(e) => setF({ ...f, endereco: e.target.value })} required />
-            </>
-          )}
-          <select className={campo} value={f.pagamento} onChange={(e) => setF({ ...f, pagamento: e.target.value })}>
-            {c.pagamentos.pix && <option value="PIX">Pix (pague agora)</option>}
-            {c.pagamentos.dinheiro && <option value="DINHEIRO">Dinheiro {f.tipo === 'ENTREGA' ? 'na entrega' : 'na retirada'}</option>}
-            {c.pagamentos.cartao && <option value="CARTAO">Cartão {f.tipo === 'ENTREGA' ? 'na entrega' : 'na retirada'}</option>}
-          </select>
-          {f.pagamento === 'DINHEIRO' && <input className={campo} placeholder="Troco para quanto? (opcional)" inputMode="decimal" value={f.trocoPara} onChange={(e) => setF({ ...f, trocoPara: e.target.value })} />}
-          <textarea className={campo} placeholder="Observações (ex.: sem cebola)" value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} />
-          <div className="rounded-xl bg-white p-3 text-sm ring-1 ring-slate-200">
+          <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+            <label className="block text-sm font-bold">Observações do pedido (opcional)
+              <textarea className={`${campo(false)} mt-2 font-normal`} rows={2} maxLength={300} value={f.observacao} onChange={(e) => setF({ ...f, observacao: e.target.value })} />
+            </label>
+          </section>
+
+          <section className="rounded-2xl bg-white p-4 text-sm shadow-sm ring-1 ring-black/5">
             <div className="flex justify-between"><span>Itens</span><span>{moeda(subtotal)}</span></div>
-            {f.tipo === 'ENTREGA' && <div className="flex justify-between"><span>Entrega</span><span>{bairro ? moeda(taxa) : 'escolha o bairro'}</span></div>}
-            <div className="mt-1 flex justify-between text-base font-semibold"><span>Total</span><span>{moeda(total)}</span></div>
-            {c.pedidoMinimo > 0 && subtotal < c.pedidoMinimo && <p className="mt-1 text-amber-700">Pedido mínimo: {moeda(c.pedidoMinimo)}</p>}
-          </div>
-          {erro && <p className="rounded bg-red-50 p-2 text-sm text-red-800">{erro}</p>}
-          <button disabled={enviando || !c.aberta} className="w-full rounded-lg bg-marca py-3 font-medium text-white disabled:opacity-50">{enviando ? 'Enviando…' : f.pagamento === 'PIX' ? 'Confirmar e gerar Pix' : 'Confirmar pedido'}</button>
-          <button type="button" className="w-full text-sm underline" onClick={() => setPasso('cardapio')}>Voltar ao cardápio</button>
-        </form>
-      )}
-
-      {passo === 'cardapio' && qtdTotal > 0 && (
+            {f.tipo === 'ENTREGA' && <div className="mt-1 flex justify-between"><span>Entrega</span><span>{bairro ? moeda(taxa) : 'escolha o bairro'}</span></div>}
+            <div className="mt-2 flex justify-between border-t border-slate-100 pt-2 text-lg font-extrabold"><span>Total</span><span>{moeda(total)}</span></div>
+          </section>
+          {erro && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{erro}</p>}
+        </div>
         <div className="fixed inset-x-0 bottom-0 border-t border-slate-200 bg-white p-3">
-          <button type="button" onClick={() => setPasso('finalizar')} className="mx-auto flex w-full max-w-2xl items-center justify-between rounded-lg bg-marca px-4 py-3 font-medium text-white">
-            <span>Ver pedido ({qtdTotal})</span><span>{moeda(subtotal)}</span>
+          <button disabled={enviando || !c.aberta} className="mx-auto block h-12 w-full max-w-lg rounded-xl bg-nsp text-base font-bold text-white disabled:opacity-50 active:scale-[0.99]">
+            {!c.aberta ? 'Loja fechada' : enviando ? 'Enviando…' : f.pagamento === 'PIX' ? `Confirmar e gerar Pix · ${moeda(total)}` : `Confirmar pedido · ${moeda(total)}`}
+          </button>
+        </div>
+      </form>
+    );
+  }
+
+  // ---------------------------------------------------------------- cardápio
+  return (
+    <div className="mx-auto min-h-screen max-w-2xl bg-nsp-creme pb-28">
+      <header className="bg-nsp px-4 pb-8 pt-4 text-white">
+        <Marca />
+        <h1 className="mt-4 text-2xl font-extrabold leading-tight">{c.nome}</h1>
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+          <span className={`rounded-full px-3 py-1 font-semibold ${c.aberta ? 'bg-emerald-500' : 'bg-slate-700'}`}>{c.aberta ? '● Aberto agora' : '● Fechado no momento'}</span>
+          {c.tempoEstimado && <span className="rounded-full bg-white/20 px-3 py-1">⏱ {c.tempoEstimado}</span>}
+          {c.pedidoMinimo > 0 && <span className="rounded-full bg-white/20 px-3 py-1">Mínimo {moeda(c.pedidoMinimo)}</span>}
+        </div>
+        {c.aviso && <p className="mt-3 rounded-lg bg-white/15 p-2 text-sm">{c.aviso}</p>}
+      </header>
+
+      <div className="sticky top-0 z-20 -mt-4 rounded-t-3xl bg-nsp-creme px-4 pb-2 pt-3 shadow-sm">
+        <input type="search" aria-label="Buscar no cardápio" placeholder="Buscar pizza ou bebida" value={busca} onChange={(e) => setBusca(e.target.value)} className="w-full rounded-full border border-slate-200 bg-white px-4 py-2.5 text-sm" />
+        <nav className="mt-2 flex gap-2 overflow-x-auto pb-1" aria-label="Categorias">
+          {grupos.map(([tipo, titulo]) => (
+            <button key={tipo} type="button" onClick={() => irPara(tipo)} className={`shrink-0 rounded-full px-4 py-1.5 text-sm font-semibold ${catAtiva === tipo ? 'bg-nsp text-white' : 'bg-white text-slate-700 ring-1 ring-slate-200'}`}>{titulo}</button>
+          ))}
+        </nav>
+      </div>
+
+      {!c.aberta && <p className="mx-4 mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Estamos fechados agora. Dá para ver o cardápio e montar a sacola, mas só é possível confirmar quando abrirmos.</p>}
+
+      <main className="space-y-6 px-4 pt-3">
+        {grupos.map(([tipo, titulo, lista]) => (
+          <section key={tipo} ref={(el) => { refs.current[tipo] = el; }} style={{ scrollMarginTop: 120 }}>
+            <h2 className="mb-2 text-lg font-extrabold">{titulo}</h2>
+            <ul className="space-y-3">
+              {lista.map((i) => {
+                const menor = Math.min(...i.precos.map((p) => p.preco));
+                return (
+                  <li key={i.id}>
+                    <button type="button" onClick={() => setAberto(i)} className="flex w-full items-center gap-3 rounded-2xl bg-white p-3 text-left shadow-sm ring-1 ring-black/5 transition active:scale-[0.99]">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold">{i.nome}</p>
+                        {i.descricao && <p className="mt-0.5 line-clamp-2 text-sm text-slate-500">{i.descricao}</p>}
+                        <p className="mt-2 text-sm font-semibold text-nsp">{i.precos.length > 1 ? 'a partir de ' : ''}{moeda(menor)}</p>
+                      </div>
+                      <Arte tipo={i.tipo} nome={i.nome} className="h-24 w-24 shrink-0" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+        {grupos.length === 0 && <p className="py-10 text-center text-slate-500">{busca ? `Nada encontrado para “${busca}”.` : 'Cardápio em preparação. Volte em instantes!'}</p>}
+        <footer className="pb-6 pt-4 text-center text-xs text-slate-400">NSP Comercial de Alimentos · ilustrações meramente ilustrativas</footer>
+      </main>
+
+      {qtdTotal > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-30 p-3">
+          <button type="button" onClick={() => setTela('finalizar')} className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between rounded-2xl bg-nsp px-5 font-bold text-white shadow-lg active:scale-[0.99]">
+            <span className="flex items-center gap-2"><span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-white px-2 text-sm text-nsp">{qtdTotal}</span>Ver sacola</span>
+            <span>{moeda(subtotal)}</span>
           </button>
         </div>
       )}
+      {aberto && <Folha item={aberto} c={c} aoAdicionar={adicionar} aoFechar={() => setAberto(null)} />}
     </div>
   );
 }
