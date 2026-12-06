@@ -157,8 +157,15 @@ export async function listarPedidos(pool, loja) {
 
 export async function mudarStatus(pool, loja, id, status) {
   const s = z.enum(STATUS).parse(status);
-  const r = await pool.query('UPDATE painel.pz_pedidos SET status = $3 WHERE id = $1 AND loja_id = $2 RETURNING id', [Number(id), loja.id, s]);
-  if (!r.rowCount) throw new ErroHttp(404, 'Pedido não encontrado.');
+  // pedido Pix/Mercado Pago não pago não pode ir para produção
+  const r = await pool.query(
+    `UPDATE painel.pz_pedidos SET status = $3 WHERE id = $1 AND loja_id = $2
+       AND NOT ($3 IN ('EM_PREPARO','SAIU','ENTREGUE') AND pagamento IN ('PIX','MP') AND NOT pago) RETURNING id`, [Number(id), loja.id, s]);
+  if (!r.rowCount) {
+    const ex = await pool.query('SELECT 1 FROM painel.pz_pedidos WHERE id = $1 AND loja_id = $2', [Number(id), loja.id]);
+    if (!ex.rowCount) throw new ErroHttp(404, 'Pedido não encontrado.');
+    throw new ErroHttp(409, 'Este pedido ainda não foi pago. Aguarde a confirmação do pagamento antes de produzir.');
+  }
   return { ok: true };
 }
 

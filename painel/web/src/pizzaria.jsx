@@ -22,42 +22,95 @@ const PROXIMO = { NOVO: ['EM_PREPARO', 'Aceitar e preparar'], EM_PREPARO: ['SAIU
 const TOM = { NOVO: 'amarelo', EM_PREPARO: 'azul', SAIU: 'azul', ENTREGUE: 'verde', CANCELADO: 'vermelho' };
 const NOME = { NOVO: 'Novo', EM_PREPARO: 'Em preparo', SAIU: 'Saiu', ENTREGUE: 'Entregue', CANCELADO: 'Cancelado' };
 
+// Pedido de Pix/Mercado Pago só pode ser produzido depois de pago; dinheiro/cartão são pagos na entrega/retirada
+const pagaDepois = (p) => ['DINHEIRO', 'CARTAO'].includes(p.pagamento);
+const liberado = (p) => p.pago || pagaDepois(p);
+const decorrido = (iso) => {
+  const m = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+};
+const FORMA = (p) => (p.pagamento === 'MP' ? 'Mercado Pago' : p.pagamento === 'PIX' ? 'Pix' : p.pagamento === 'DINHEIRO' ? `Dinheiro${p.trocoPara ? ` (troco p/ ${moeda(p.trocoPara)})` : ''}` : 'Cartão na entrega');
+
+function SeloPagamento({ p }) {
+  if (p.status === 'CANCELADO' && !p.pago) return <span className="rounded bg-slate-200 px-2 py-1 text-xs font-bold text-slate-600">NÃO PAGO · CANCELADO</span>;
+  if (p.pago) return <span className="rounded bg-emerald-600 px-2 py-1 text-xs font-bold text-white">PAGO · {FORMA(p)}</span>;
+  if (pagaDepois(p)) return <span className="rounded bg-sky-600 px-2 py-1 text-xs font-bold text-white">COBRAR NA {p.tipo === 'ENTREGA' ? 'ENTREGA' : 'RETIRADA'} · {FORMA(p)}</span>;
+  return <span className="rounded bg-amber-500 px-2 py-1 text-xs font-bold text-white">AGUARDANDO PAGAMENTO · {FORMA(p)}{p.mpStatus ? ` (${p.mpStatus})` : ''}</span>;
+}
+
+function CartaoPedido({ p, posicao, podeAgir, agir }) {
+  const bloqueado = !liberado(p) && ['NOVO', 'EM_PREPARO'].includes(p.status);
+  const borda = p.status === 'CANCELADO' ? 'border-slate-300 opacity-70' : bloqueado ? 'border-amber-500' : liberado(p) ? 'border-emerald-500' : 'border-slate-300';
+  return (
+    <div className={`rounded-xl border-l-8 bg-white p-4 shadow-sm ring-1 ring-slate-200 ${borda}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-2 font-semibold">
+          {posicao && <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-slate-800 px-2 text-sm text-white">{posicao}º</span>}
+          #{p.codigo} · {p.nome} · {p.telefone}
+        </p>
+        <span className="text-right text-xs text-slate-500">
+          <Selo texto={NOME[p.status]} tom={TOM[p.status]} /> <br />
+          chegou {horaBr(p.criadoEm)}{['NOVO', 'EM_PREPARO'].includes(p.status) && <b className="text-slate-700"> · há {decorrido(p.criadoEm)}</b>}
+        </span>
+      </div>
+      <div className="mt-2"><SeloPagamento p={p} /> <span className="ml-1 rounded bg-slate-100 px-2 py-1 text-xs font-semibold">{p.tipo === 'ENTREGA' ? 'ENTREGA' : 'RETIRADA'}</span></div>
+      <p className="mt-1 text-sm text-slate-600">{p.tipo === 'ENTREGA' ? `${p.endereco} — ${p.bairro}` : 'Cliente retira na loja'}</p>
+      <ul className="mt-2 text-sm">
+        {p.itens.map((i, k) => <li key={k}>{i.qtd}× {i.sabores?.length > 1 ? `Pizza ${i.tamanho}: ${i.sabores.map((sb) => `1/${i.sabores.length} ${sb}`).join(', ')}` : `${i.nome}${i.tamanho ? ` (${i.tamanho})` : ''}`}{i.obs ? ` — ${i.obs}` : ''}</li>)}
+      </ul>
+      {p.observacao && <p className="mt-1 text-sm italic">Obs.: {p.observacao}</p>}
+      <p className="mt-2 text-sm">Total <b>{moeda(p.total)}</b> <span className="text-slate-500">(itens {moeda(p.subtotal)} + entrega {moeda(p.taxaEntrega)})</span></p>
+      {bloqueado && <p className="mt-2 rounded bg-amber-50 p-2 text-sm font-semibold text-amber-800">Não produzir: o pagamento ainda não foi confirmado.</p>}
+      {podeAgir && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {PROXIMO[p.status] && <button type="button" disabled={bloqueado} title={bloqueado ? 'Aguardando pagamento' : ''} className={botao} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/status`, { status: PROXIMO[p.status][0] })}>{PROXIMO[p.status][1]}</button>}
+          {!p.pago && p.status !== 'CANCELADO' && !['PIX', 'MP'].includes(p.pagamento) && <button type="button" className={secundario} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/pago`)}>Marcar como pago</button>}
+          {['NOVO', 'EM_PREPARO'].includes(p.status) && <button type="button" className={secundario} onClick={() => { if (window.confirm('Cancelar este pedido?')) agir(`/api/painel/pizzaria/pedidos/${p.id}/status`, { status: 'CANCELADO' }); }}>Cancelar</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Grupo({ titulo, dica, cor, lista, numerar, podeAgir, agir }) {
+  if (!lista.length) return null;
+  return (
+    <section className="space-y-3">
+      <div className={`rounded-lg px-3 py-2 ${cor}`}>
+        <h3 className="font-bold">{titulo} ({lista.length})</h3>
+        {dica && <p className="text-xs">{dica}</p>}
+      </div>
+      {lista.map((p, k) => <CartaoPedido key={p.id} p={p} posicao={numerar ? k + 1 : null} podeAgir={podeAgir} agir={agir} />)}
+    </section>
+  );
+}
+
 export function PedidosOnline({ podeAgir }) {
   const [lista, setLista] = useState(null);
   const [erro, setErro] = useState('');
+  const [, tic] = useState(0);
   const carregar = () => api.get('/api/painel/pizzaria/pedidos').then((r) => setLista(r.pedidos)).catch((e) => setErro(e.message));
-  useEffect(() => { carregar(); const t = setInterval(carregar, 15000); return () => clearInterval(t); }, []);
+  useEffect(() => { carregar(); const t = setInterval(() => { carregar(); tic((n) => n + 1); }, 15000); return () => clearInterval(t); }, []);
   const agir = async (url, corpo = {}) => { setErro(''); try { await api.post(url, corpo); carregar(); } catch (e) { setErro(e.message); } };
   if (!lista) return <Erro t={erro} />;
+  const maisAntigo = (a, b) => new Date(a.criadoEm) - new Date(b.criadoEm);
+  const fila = lista.filter((p) => ['NOVO', 'EM_PREPARO'].includes(p.status) && liberado(p)).sort(maisAntigo);
+  const aguardando = lista.filter((p) => p.status === 'NOVO' && !liberado(p)).sort(maisAntigo);
+  const saiu = lista.filter((p) => p.status === 'SAIU').sort(maisAntigo);
+  const encerrados = lista.filter((p) => ['ENTREGUE', 'CANCELADO'].includes(p.status));
   return (
-    <div className="space-y-3">
+    <div className="space-y-5">
       <Erro t={erro} />
+      <div className="grid grid-cols-3 gap-2 text-center text-sm">
+        <div className="rounded-lg bg-emerald-100 p-2 text-emerald-900"><b className="block text-2xl">{fila.length}</b>para produzir</div>
+        <div className="rounded-lg bg-amber-100 p-2 text-amber-900"><b className="block text-2xl">{aguardando.length}</b>aguardando pagamento</div>
+        <div className="rounded-lg bg-sky-100 p-2 text-sky-900"><b className="block text-2xl">{saiu.length}</b>saíram / prontos</div>
+      </div>
       {lista.length === 0 && <p className="text-sm text-slate-500">Nenhum pedido ainda. A atualização é automática.</p>}
-      {lista.map((p) => (
-        <div key={p.id} className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-semibold">#{p.codigo} · {p.nome} · {p.telefone}</p>
-            <span className="flex items-center gap-2"><Selo texto={NOME[p.status]} tom={TOM[p.status]} /><span className="text-xs text-slate-500">{horaBr(p.criadoEm)}</span></span>
-          </div>
-          <p className="text-sm text-slate-600">{p.tipo === 'ENTREGA' ? `Entrega: ${p.endereco} — ${p.bairro}` : 'Retirada na loja'}</p>
-          <ul className="mt-2 text-sm">
-            {p.itens.map((i, k) => <li key={k}>{i.qtd}× {i.sabores?.length > 1 ? `Pizza ${i.tamanho}: ${i.sabores.map((sb) => `1/${i.sabores.length} ${sb}`).join(', ')}` : `${i.nome}${i.tamanho ? ` (${i.tamanho})` : ''}`}{i.obs ? ` — ${i.obs}` : ''}</li>)}
-          </ul>
-          {p.observacao && <p className="mt-1 text-sm italic">Obs.: {p.observacao}</p>}
-          <p className="mt-2 text-sm">
-            Total <b>{moeda(p.total)}</b> (itens {moeda(p.subtotal)} + entrega {moeda(p.taxaEntrega)}) ·{' '}
-            {p.pagamento === 'MP' ? `Mercado Pago${p.mpStatus ? ` (${p.mpStatus})` : ' (aguardando pagamento)'}` : p.pagamento === 'PIX' ? 'Pix' : p.pagamento === 'DINHEIRO' ? `Dinheiro${p.trocoPara ? `, troco para ${moeda(p.trocoPara)}` : ''}` : 'Cartão'} ·{' '}
-            <b className={p.pago ? 'text-emerald-700' : 'text-amber-700'}>{p.pago ? 'pago' : 'não pago'}</b>
-          </p>
-          {podeAgir && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {PROXIMO[p.status] && <button type="button" className={botao} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/status`, { status: PROXIMO[p.status][0] })}>{PROXIMO[p.status][1]}</button>}
-              {!p.pago && p.status !== 'CANCELADO' && !['PIX', 'MP'].includes(p.pagamento) && <button type="button" className={secundario} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/pago`)}>Marcar como pago</button>}
-              {['NOVO', 'EM_PREPARO'].includes(p.status) && <button type="button" className={secundario} onClick={() => { if (window.confirm('Cancelar este pedido?')) agir(`/api/painel/pizzaria/pedidos/${p.id}/status`, { status: 'CANCELADO' }); }}>Cancelar</button>}
-            </div>
-          )}
-        </div>
-      ))}
+      <Grupo titulo="Produzir agora" dica="Pagos, ou a cobrar na entrega/retirada. Na ordem de chegada: o 1º é o mais antigo." cor="bg-emerald-600 text-white" lista={fila} numerar podeAgir={podeAgir} agir={agir} />
+      <Grupo titulo="Aguardando pagamento — NÃO PRODUZIR" dica="Só entram na fila de produção depois que o Mercado Pago confirmar o pagamento." cor="bg-amber-500 text-white" lista={aguardando} podeAgir={podeAgir} agir={agir} />
+      <Grupo titulo="Saíram / prontos" cor="bg-sky-600 text-white" lista={saiu} podeAgir={podeAgir} agir={agir} />
+      <Grupo titulo="Encerrados (últimas 24 h)" cor="bg-slate-300 text-slate-800" lista={encerrados} podeAgir={false} agir={agir} />
     </div>
   );
 }

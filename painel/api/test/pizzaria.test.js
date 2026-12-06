@@ -214,6 +214,16 @@ describe('pizzaria online', () => {
     await semMp.close();
   });
 
+  it('pedido Pix/Mercado Pago não pago não vai para produção', async () => {
+    const c = await montarCardapio();
+    await app.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: pedidoBase(c) });
+    const id = (await painelGet('/api/painel/pizzaria/pedidos')).json().pedidos[0].id;
+    await pool.query("UPDATE painel.pz_pedidos SET pagamento = 'MP', pago = false WHERE id = $1", [id]);
+    expect((await painelPost(`/api/painel/pizzaria/pedidos/${id}/status`, { status: 'EM_PREPARO' })).statusCode).toBe(409);
+    await pool.query('UPDATE painel.pz_pedidos SET pago = true WHERE id = $1', [id]);
+    expect((await painelPost(`/api/painel/pizzaria/pedidos/${id}/status`, { status: 'EM_PREPARO' })).statusCode).toBe(200);
+  });
+
   it('o gerente muda o status e confirma o pagamento; consulta por código', async () => {
     const c = await montarCardapio();
     const { codigo } = (await app.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: pedidoBase(c) })).json();
