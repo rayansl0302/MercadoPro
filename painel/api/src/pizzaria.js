@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ErroHttp } from './ciclo.js';
 import { transacao } from './db.js';
 import { criarPedido } from './pedidos.js';
+import { emailDisponivel } from './email.js';
 import { consultarPagamento, criarPix, criarPreferencia, pagamentosDoPedido, pixDisponivel } from './mercadopago.js';
 
 // Pizzaria online: cadastro (só no painel) e página pública de pedidos. Os preços são SEMPRE recalculados aqui,
@@ -211,6 +212,7 @@ export async function cardapioPublico(pool, config, loja) {
   const cardapio = await lerCardapio(pool, loja.id, { soAtivos: true });
   return {
     nome: cfg.nome, aberta: cfg.aberta, aviso: cfg.aviso, retirada: cfg.retirada, entrega: cfg.entrega, pedidoMinimo: cfg.pedidoMinimo, tempoEstimado: cfg.tempoEstimado, precoSabores: cfg.precoSabores,
+    recuperarSenha: emailDisponivel(config),
     pagamentos: { pix: cfg.pagPix && pixDisponivel(config), mp: cfg.pagMp && pixDisponivel(config), dinheiro: cfg.pagDinheiro, cartao: cfg.pagCartao },
     tamanhos: cardapio.tamanhos.map(({ id, nome, maxSabores }) => ({ id, nome, maxSabores })),
     itens: cardapio.itens.filter((i) => i.precos.length).map(({ id, tipo, nome, descricao, precos }) => ({ id, tipo, nome, descricao, precos })),

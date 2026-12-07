@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
-import { COOKIE_CLIENTE, clienteDaSessao, criarConta, entrarConta, minhaConta, sairConta, salvarDados } from './pizzacliente.js';
+import { COOKIE_CLIENTE, redefinirSenhaCliente, clienteDaSessao, criarConta, entrarConta, minhaConta, sairConta, salvarDados, solicitarRedefinicao } from './pizzacliente.js';
 import helmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
@@ -290,6 +290,8 @@ export function criarApp({ pool, config }) {
   app.get('/api/publico/pizza/conta', async (req) => { limitarConsultas(req, 120); const c = await clienteLogado(req); return c ? minhaConta(pool, c) : { cliente: null, pedidos: [] }; });
   app.post('/api/publico/pizza/conta/criar', async (req, resp) => { limitarConsultas(req, 10); const r = await criarConta(pool, await lojaPublica(), req.body, req.ip); cookieCliente(resp, r.sessao); return { cliente: r.cliente }; });
   app.post('/api/publico/pizza/conta/entrar', async (req, resp) => { limitarConsultas(req, 10); const r = await entrarConta(pool, await lojaPublica(), req.body, req.ip); cookieCliente(resp, r.sessao); return { cliente: r.cliente }; });
+  app.post('/api/publico/pizza/conta/esqueci', async (req) => { limitarConsultas(req, 5); return solicitarRedefinicao(pool, config, await lojaPublica(), req.body); });
+  app.post('/api/publico/pizza/conta/redefinir', async (req) => { limitarConsultas(req, 10); return redefinirSenhaCliente(pool, req.body); });
   app.post('/api/publico/pizza/conta/sair', async (req, resp) => { await sairConta(pool, req.cookies[COOKIE_CLIENTE]); resp.clearCookie(COOKIE_CLIENTE, { path: '/' }); return { ok: true }; });
   app.post('/api/publico/pizza/conta/dados', async (req) => { limitarConsultas(req, 30); return salvarDados(pool, await exigirCliente(req), req.body); });
   app.post('/api/publico/pizza/pedido', async (req) => { limitarConsultas(req, 10); const l = await lojaPublica(); const cli = await clienteLogado(req); return pz.criarPedidoPublico(pool, await pz.configComModo(pool, config, l), l, req.body ?? {}, cli?.id ?? null); });

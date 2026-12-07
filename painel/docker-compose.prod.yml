@@ -36,6 +36,8 @@ services:
       MP_ACCESS_TOKEN: ${MP_ACCESS_TOKEN:-}     # antigo: vale se não houver token do modo; vazio = pagamento online desligado
       URL_PUBLICA: ${URL_PUBLICA:-}             # ex.: https://mercadopro.atlantica-e.com.br (retorno e webhook do Mercado Pago)
       MP_EMAIL_PADRAO: ${MP_EMAIL_PADRAO:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}       # e-mail de recuperação de senha do cliente (Resend); vazio = recuperação desligada
+      EMAIL_REMETENTE: ${EMAIL_REMETENTE:-}     # ex.: NSP <pedidos@seudominio.com.br> (domínio verificado no Resend)
     ports:
       - "127.0.0.1:3000:3000"   # o proxy HTTPS (Caddy/Nginx) do servidor aponta para cá
     labels:

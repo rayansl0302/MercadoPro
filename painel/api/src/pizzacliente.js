@@ -2,6 +2,7 @@
 // A sessão fica num cookie httpOnly; no banco só o hash do token.
 import { z } from 'zod';
 import { ErroHttp } from './ciclo.js';
+import { enviarEmail, emailDisponivel } from './email.js';
 import { conferirSenha, gerarToken, hashSenha, hashToken } from './seguranca.js';
 
 export const COOKIE_CLIENTE = 'nsp_cliente';
@@ -111,4 +112,54 @@ export async function salvarDados(pool, cliente, corpo) {
 
 export async function limparSessoesClientes(pool) {
   await pool.query('DELETE FROM painel.pz_cliente_sessoes WHERE expira_em < now()');
+  await pool.query('DELETE FROM painel.pz_cliente_reset WHERE expira_em < now()');
+}
+
+// ---- esqueci a senha: link de uso único por e-mail, válido por 1 hora
+const RESET_MIN = 60;
+const INTERVALO_MIN = 2;   // no máximo um e-mail a cada 2 minutos por conta
+
+const escapar = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+export async function solicitarRedefinicao(pool, config, loja, corpo) {
+  const d = z.object({ email: z.string().trim().toLowerCase().email().max(120) }).parse(corpo ?? {});
+  // a resposta é sempre a mesma, exista a conta ou não (não revela quem tem cadastro)
+  const resposta = { ok: true };
+  if (!emailDisponivel(config)) return resposta;
+  const r = await pool.query('SELECT id, nome, email FROM painel.pz_clientes WHERE loja_id = $1 AND lower(email) = $2', [loja.id, d.email]);
+  const c = r.rows[0];
+  if (!c) return resposta;
+  const recente = await pool.query("SELECT 1 FROM painel.pz_cliente_reset WHERE cliente_id = $1 AND criado_em > now() - make_interval(mins => $2)", [c.id, INTERVALO_MIN]);
+  if (recente.rowCount) return resposta;
+  const token = gerarToken(32);
+  await pool.query('DELETE FROM painel.pz_cliente_reset WHERE cliente_id = $1', [c.id]);
+  await pool.query('INSERT INTO painel.pz_cliente_reset (id_hash, cliente_id, expira_em) VALUES ($1, $2, now() + make_interval(mins => $3))', [hashToken(token), c.id, RESET_MIN]);
+  const nomeLoja = (await pool.query('SELECT nome FROM painel.pz_config WHERE loja_id = $1', [loja.id])).rows[0]?.nome ?? 'NSP';
+  const link = `${config.urlPublica.replace(/[/]+$/, '')}/pizza?redefinir=${token}`;
+  try {
+    await enviarEmail(config, {
+      para: c.email,
+      assunto: `${nomeLoja}: redefinir sua senha`,
+      texto: `Olá, ${c.nome}!
+
+Recebemos um pedido para redefinir a sua senha. Abra o link abaixo (vale por 1 hora e só pode ser usado uma vez):
+
+${link}
+
+Se não foi você, ignore este e-mail: a sua senha continua a mesma.`,
+      html: `<p>Olá, ${escapar(c.nome)}!</p><p>Recebemos um pedido para redefinir a sua senha. O link abaixo vale por 1 hora e só pode ser usado uma vez:</p><p><a href="${escapar(link)}">Criar uma nova senha</a></p><p style="color:#666">Se não foi você, ignore este e-mail: a sua senha continua a mesma.</p>`,
+    });
+  } catch { /* falha de envio não revela nada ao visitante */ }
+  return resposta;
+}
+
+export async function redefinirSenhaCliente(pool, corpo) {
+  const d = z.object({ token: z.string().min(20).max(100), senha: esqSenha }).parse(corpo ?? {});
+  const r = await pool.query('DELETE FROM painel.pz_cliente_reset WHERE id_hash = $1 AND expira_em > now() RETURNING cliente_id', [hashToken(d.token)]);
+  if (!r.rowCount) throw new ErroHttp(400, 'Este link venceu ou já foi usado. Peça um novo.');
+  const clienteId = r.rows[0].cliente_id;
+  await pool.query('UPDATE painel.pz_clientes SET senha_hash = $2, falhas_login = 0, bloqueado_ate = NULL WHERE id = $1', [clienteId, await hashSenha(d.senha)]);
+  // quem estava logado com a senha antiga sai de todos os aparelhos
+  await pool.query('DELETE FROM painel.pz_cliente_sessoes WHERE cliente_id = $1', [clienteId]);
+  return { ok: true };
 }

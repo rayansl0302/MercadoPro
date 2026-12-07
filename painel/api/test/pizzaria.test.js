@@ -306,5 +306,43 @@ describe('pizzaria online', () => {
       expect(d.json().cliente).toMatchObject({ nome: 'Joana L.', endereco: 'Av. B, 9' });
       expect((await pub('POST', '/api/publico/pizza/conta/dados', { nome: 'X', telefone: '71988887777' })).statusCode).toBe(401);
     });
+
+    it('esqueci a senha: link por e-mail de uso único, derruba as sessões e libera a nova senha', async () => {
+      const emails = [];
+      const appE = criarApp({ pool, config: configTeste({ resendKey: 'RK', emailRemetente: 'NSP <p@x.com.br>', urlPublica: 'https://loja.exemplo', emailFetch: async (u, o) => { emails.push({ u, corpo: JSON.parse(o.body), auth: o.headers.Authorization }); return { ok: true }; } }) });
+      let n = 0;   // cada chamada vem de um IP diferente para não esbarrar no limite por IP
+      const post = (url, payload, ck) => appE.inject({ method: 'POST', url, payload, headers: ck ? { cookie: ck } : {}, remoteAddress: `10.0.0.${++n}` });
+      const ck = cookieDe(await post('/api/publico/pizza/conta/criar', conta));
+      expect((await appE.inject({ method: 'GET', url: '/api/publico/pizza/cardapio' })).json().recuperarSenha).toBe(true);
+
+      // e-mail desconhecido: mesma resposta, nenhum e-mail
+      expect((await post('/api/publico/pizza/conta/esqueci', { email: 'ninguem@exemplo.com' })).json()).toEqual({ ok: true });
+      expect(emails).toHaveLength(0);
+
+      expect((await post('/api/publico/pizza/conta/esqueci', { email: 'JOANA@exemplo.com' })).json()).toEqual({ ok: true });
+      expect(emails).toHaveLength(1);
+      expect(emails[0]).toMatchObject({ u: 'https://api.resend.com/emails', auth: 'Bearer RK' });
+      expect(emails[0].corpo).toMatchObject({ from: 'NSP <p@x.com.br>', to: ['joana@exemplo.com'] });
+      const token = emails[0].corpo.text.match(/redefinir=([\w-]+)/)[1];
+      // segundo pedido logo em seguida não manda outro e-mail
+      await post('/api/publico/pizza/conta/esqueci', { email: 'joana@exemplo.com' });
+      expect(emails).toHaveLength(1);
+
+      expect((await post('/api/publico/pizza/conta/redefinir', { token, senha: 'curta' })).statusCode).toBe(422);
+      expect((await post('/api/publico/pizza/conta/redefinir', { token: 'x'.repeat(43), senha: 'NovaSenha99' })).statusCode).toBe(400);
+      expect((await post('/api/publico/pizza/conta/redefinir', { token, senha: 'NovaSenha99' })).statusCode).toBe(200);
+      expect((await post('/api/publico/pizza/conta/redefinir', { token, senha: 'OutraSenha88' })).statusCode).toBe(400);
+
+      expect((await appE.inject({ method: 'GET', url: '/api/publico/pizza/conta', headers: { cookie: ck }, remoteAddress: '10.0.1.1' })).json().cliente).toBeNull();
+      expect((await post('/api/publico/pizza/conta/entrar', { email: conta.email, senha: 'Senha1234' })).statusCode).toBe(401);
+      expect((await post('/api/publico/pizza/conta/entrar', { email: conta.email, senha: 'NovaSenha99' })).statusCode).toBe(200);
+      await appE.close();
+    });
+
+    it('sem e-mail configurado a recuperação fica desligada', async () => {
+      expect((await app.inject({ method: 'GET', url: '/api/publico/pizza/cardapio' })).json().recuperarSenha).toBe(false);
+      await pub('POST', '/api/publico/pizza/conta/criar', conta);
+      expect((await pub('POST', '/api/publico/pizza/conta/esqueci', { email: conta.email })).json()).toEqual({ ok: true });
+    });
   });
 });

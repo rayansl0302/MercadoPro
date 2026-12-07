@@ -43,6 +43,9 @@ export function carregarConfig(env = process.env) {
     mpTokenProd: env.MP_ACCESS_TOKEN_PROD || '',
     mpEmailPadrao: env.MP_EMAIL_PADRAO || 'pedido@atlantica-e.com.br',
     urlPublica: env.URL_PUBLICA || '',
+    // e-mail (recuperação de senha do cliente) pelo Resend
+    resendKey: env.RESEND_API_KEY || '',
+    emailRemetente: env.EMAIL_REMETENTE || '',
     pastaWeb: env.PASTA_WEB || '',
     ambiente: env.NODE_ENV || 'development',
   };

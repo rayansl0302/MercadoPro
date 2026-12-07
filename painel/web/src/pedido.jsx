@@ -351,8 +351,13 @@ function Conta({ c, conta, pedidos, aoAutenticar, aoSair, aoVoltar, aoRepetir, a
 
   const enviar = async (e) => {
     e.preventDefault();
-    setErro(''); setOcupado(true);
+    setErro(''); setMsg(''); setOcupado(true);
     try {
+      if (modo === 'esqueci') {
+        await api.post('/api/publico/pizza/conta/esqueci', { email: d.email });
+        setMsg('Se este e-mail tiver conta, enviamos um link para criar uma nova senha. Confira também o spam. O link vale por 1 hora.');
+        return;
+      }
       const r = modo === 'criar'
         ? await api.post('/api/publico/pizza/conta/criar', { nome: d.nome, email: d.email, telefone: d.telefone, senha: d.senha })
         : await api.post('/api/publico/pizza/conta/entrar', { email: d.email, senha: d.senha });
@@ -379,7 +384,8 @@ function Conta({ c, conta, pedidos, aoAutenticar, aoSair, aoVoltar, aoRepetir, a
 
         {!conta ? (
           <form onSubmit={enviar} className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
-            <div className="grid grid-cols-2 gap-2" role="tablist">
+            {modo === 'esqueci' && <h2 className="font-bold">Esqueci minha senha</h2>}
+            <div className={modo === 'esqueci' ? 'hidden' : 'grid grid-cols-2 gap-2'} role="tablist">
               {[['entrar', 'Já tenho conta'], ['criar', 'Criar conta']].map(([k, t]) => (
                 <button key={k} type="button" role="tab" aria-selected={modo === k} onClick={() => { setModo(k); setErro(''); }} className={`rounded-xl border-2 py-2.5 text-sm font-semibold ${modo === k ? 'border-nsp bg-nsp-claro text-nsp-escuro' : 'border-slate-200'}`}>{t}</button>
               ))}
@@ -391,9 +397,13 @@ function Conta({ c, conta, pedidos, aoAutenticar, aoSair, aoVoltar, aoRepetir, a
               </>
             )}
             <label className="block text-sm font-medium">E-mail<input type="email" className={`${campo} mt-1`} autoComplete="email" value={d.email} onChange={(e) => setD({ ...d, email: e.target.value })} required /></label>
-            <label className="block text-sm font-medium">Senha<input type="password" className={`${campo} mt-1`} autoComplete={modo === 'criar' ? 'new-password' : 'current-password'} value={d.senha} onChange={(e) => setD({ ...d, senha: e.target.value })} required /></label>
+            {modo !== 'esqueci' && <label className="block text-sm font-medium">Senha<input type="password" className={`${campo} mt-1`} autoComplete={modo === 'criar' ? 'new-password' : 'current-password'} value={d.senha} onChange={(e) => setD({ ...d, senha: e.target.value })} required /></label>}
             {modo === 'criar' && <p className="text-xs text-slate-500">Mínimo de 8 caracteres, com letras e números.</p>}
-            <button disabled={ocupado} className="h-12 w-full rounded-xl bg-nsp font-bold text-white disabled:opacity-50">{ocupado ? 'Aguarde…' : modo === 'criar' ? 'Criar minha conta' : 'Entrar'}</button>
+            {modo === 'esqueci' && <p className="text-sm text-slate-600">Informe o e-mail da sua conta e enviaremos um link para criar uma nova senha.</p>}
+            {msg && modo === 'esqueci' && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">{msg}</p>}
+            <button disabled={ocupado} className="h-12 w-full rounded-xl bg-nsp font-bold text-white disabled:opacity-50">{ocupado ? 'Aguarde…' : modo === 'criar' ? 'Criar minha conta' : modo === 'esqueci' ? 'Enviar link' : 'Entrar'}</button>
+            {modo === 'entrar' && c.recuperarSenha && <button type="button" onClick={() => { setModo('esqueci'); setErro(''); setMsg(''); }} className="w-full text-center text-sm font-semibold text-nsp-escuro underline">Esqueci minha senha</button>}
+            {modo === 'esqueci' && <button type="button" onClick={() => { setModo('entrar'); setErro(''); setMsg(''); }} className="w-full text-center text-sm font-semibold text-nsp-escuro underline">Voltar para o login</button>}
             <p className="text-center text-xs text-slate-500">Com a conta, seus dados e endereço ficam salvos e você vê seus pedidos anteriores.</p>
           </form>
         ) : (
@@ -442,6 +452,45 @@ function Conta({ c, conta, pedidos, aoAutenticar, aoSair, aoVoltar, aoRepetir, a
   );
 }
 
+function Redefinir({ token, aoConcluir }) {
+  const [senha, setSenha] = useState('');
+  const [repetir, setRepetir] = useState('');
+  const [erro, setErro] = useState('');
+  const [feito, setFeito] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const campo = 'w-full rounded-xl border border-slate-300 px-3 py-3 text-base';
+  const enviar = async (e) => {
+    e.preventDefault();
+    if (senha !== repetir) { setErro('As senhas não são iguais.'); return; }
+    setErro(''); setOcupado(true);
+    try { await api.post('/api/publico/pizza/conta/redefinir', { token, senha }); setFeito(true); } catch (x) { setErro(x.message); } finally { setOcupado(false); }
+  };
+  return (
+    <div className="mx-auto min-h-screen max-w-lg bg-nsp-creme">
+      <header className="bg-nsp px-4 py-4 text-white"><Marca pequeno /></header>
+      <div className="p-4">
+        {feito ? (
+          <div className="space-y-3 rounded-2xl bg-white p-5 text-center shadow-sm ring-1 ring-black/5">
+            <Icone nome="check" className="mx-auto h-9 w-9 rounded-full bg-emerald-500 p-1.5 text-white" />
+            <p className="text-lg font-bold">Senha alterada!</p>
+            <p className="text-sm text-slate-600">Agora é só entrar com a nova senha.</p>
+            <button type="button" onClick={aoConcluir} className="h-12 w-full rounded-xl bg-nsp font-bold text-white">Entrar</button>
+          </div>
+        ) : (
+          <form onSubmit={enviar} className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+            <h1 className="text-lg font-bold">Criar nova senha</h1>
+            {erro && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{erro}</p>}
+            <label className="block text-sm font-medium">Nova senha<input type="password" autoComplete="new-password" className={`${campo} mt-1`} value={senha} onChange={(e) => setSenha(e.target.value)} required /></label>
+            <label className="block text-sm font-medium">Repita a nova senha<input type="password" autoComplete="new-password" className={`${campo} mt-1`} value={repetir} onChange={(e) => setRepetir(e.target.value)} required /></label>
+            <p className="text-xs text-slate-500">Mínimo de 8 caracteres, com letras e números.</p>
+            <button disabled={ocupado} className="h-12 w-full rounded-xl bg-nsp font-bold text-white disabled:opacity-50">{ocupado ? 'Aguarde…' : 'Salvar nova senha'}</button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function Pedido() {
   const [c, setC] = useState(null);
   const [erroCarga, setErroCarga] = useState('');
@@ -458,6 +507,7 @@ export default function Pedido() {
   const [conta, setConta] = useState(null);
   const [pedidosConta, setPedidosConta] = useState([]);
   const [voltarPara, setVoltarPara] = useState('cardapio');
+  const [tokenSenha, setTokenSenha] = useState(() => new URLSearchParams(window.location.search).get('redefinir') ?? '');
   const refs = useRef({});
 
   // dados da conta preenchem o formulário do pedido
@@ -585,6 +635,9 @@ export default function Pedido() {
   }
   if (resposta) return <Acompanhar resposta={resposta} tipo={resposta.tipo ?? 'ENTREGA'} aoNovo={() => { limpar('nsp_pedido'); setResposta(null); }} />;
 
+  if (tokenSenha) {
+    return <Redefinir token={tokenSenha} aoConcluir={() => { setTokenSenha(''); window.history.replaceState(null, '', '/pizza'); abrirConta('cardapio'); }} />;
+  }
   if (tela === 'conta') {
     return <Conta c={c} conta={conta} pedidos={pedidosConta} aoVoltar={() => setTela(voltarPara)} aoSair={sairDaConta}
       aoAutenticar={async (cli) => { setConta(cli); aplicarConta(cli); await carregarConta(); setTela(voltarPara); }}
