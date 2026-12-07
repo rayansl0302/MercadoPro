@@ -1,5 +1,6 @@
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
+import { COOKIE_CLIENTE, clienteDaSessao, criarConta, entrarConta, minhaConta, sairConta, salvarDados } from './pizzacliente.js';
 import helmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
@@ -282,7 +283,16 @@ export function criarApp({ pool, config }) {
     return l.rows[0];
   };
   app.get('/api/publico/pizza/cardapio', async (req) => { limitarConsultas(req, 120); const l = await lojaPublica(); return pz.cardapioPublico(pool, await pz.configComModo(pool, config, l), l); });
-  app.post('/api/publico/pizza/pedido', async (req) => { limitarConsultas(req, 10); const l = await lojaPublica(); return pz.criarPedidoPublico(pool, await pz.configComModo(pool, config, l), l, req.body ?? {}); });
+  // conta do cliente (e-mail + senha), sessão em cookie httpOnly
+  const cookieCliente = (resp, sessao) => resp.setCookie(COOKIE_CLIENTE, sessao.token, { httpOnly: true, sameSite: 'lax', secure: config.cookieSeguro, path: '/', maxAge: sessao.maxAgeSeg });
+  const clienteLogado = (req) => clienteDaSessao(pool, req.cookies[COOKIE_CLIENTE]);
+  const exigirCliente = async (req) => { const c = await clienteLogado(req); if (!c) throw new ErroHttp(401, 'Entre na sua conta.'); return c; };
+  app.get('/api/publico/pizza/conta', async (req) => { limitarConsultas(req, 120); const c = await clienteLogado(req); return c ? minhaConta(pool, c) : { cliente: null, pedidos: [] }; });
+  app.post('/api/publico/pizza/conta/criar', async (req, resp) => { limitarConsultas(req, 10); const r = await criarConta(pool, await lojaPublica(), req.body, req.ip); cookieCliente(resp, r.sessao); return { cliente: r.cliente }; });
+  app.post('/api/publico/pizza/conta/entrar', async (req, resp) => { limitarConsultas(req, 10); const r = await entrarConta(pool, await lojaPublica(), req.body, req.ip); cookieCliente(resp, r.sessao); return { cliente: r.cliente }; });
+  app.post('/api/publico/pizza/conta/sair', async (req, resp) => { await sairConta(pool, req.cookies[COOKIE_CLIENTE]); resp.clearCookie(COOKIE_CLIENTE, { path: '/' }); return { ok: true }; });
+  app.post('/api/publico/pizza/conta/dados', async (req) => { limitarConsultas(req, 30); return salvarDados(pool, await exigirCliente(req), req.body); });
+  app.post('/api/publico/pizza/pedido', async (req) => { limitarConsultas(req, 10); const l = await lojaPublica(); const cli = await clienteLogado(req); return pz.criarPedidoPublico(pool, await pz.configComModo(pool, config, l), l, req.body ?? {}, cli?.id ?? null); });
   app.get('/api/publico/pizza/pedido/:codigo', async (req) => { limitarConsultas(req, 120); const l = await lojaPublica(); return pz.statusPublico(pool, await pz.configComModo(pool, config, l), l, req.params.codigo); });
   app.post('/api/publico/pizza/pedido/:codigo/pagar', async (req) => { limitarConsultas(req, 10); const l = await lojaPublica(); return pz.refazerLinkMp(pool, await pz.configComModo(pool, config, l), l, req.params.codigo); });
   app.post('/api/publico/pizza/mp-webhook', async (req) => {

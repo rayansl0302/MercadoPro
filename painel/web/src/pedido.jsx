@@ -29,6 +29,7 @@ const CAMINHOS = {
   pix: <><rect x="3" y="3" width="5" height="5" /><rect x="16" y="3" width="5" height="5" /><rect x="3" y="16" width="5" height="5" /><path d="M21 16h-3a2 2 0 0 0-2 2v3" /><path d="M12 7v3a2 2 0 0 1-2 2H7" /><path d="M12 3h.01" /><path d="M12 16v.01" /><path d="M16 12h1" /><path d="M21 12v.01" /></>,
   dinheiro: <><rect x="2" y="6" width="20" height="12" rx="2" /><circle cx="12" cy="12" r="2" /><path d="M6 12h.01" /><path d="M18 12h.01" /></>,
   cartao: <><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20" /></>,
+  usuario: <><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>,
   busca: <><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>,
 };
 function Icone({ nome, className = 'h-5 w-5' }) {
@@ -335,6 +336,112 @@ function Folha({ item, c, aoAdicionar, aoFechar }) {
 // ------------------------------------------------------------------ página
 const FORMAS = { MP: ['Mercado Pago', 'Cartão, Pix ou saldo, em ambiente seguro', 'cartao'], PIX: ['Pix', 'Pague agora, confirmação na hora', 'pix'], DINHEIRO: ['Dinheiro', 'Pague quando receber', 'dinheiro'], CARTAO: ['Cartão', 'Débito ou crédito na máquina', 'cartao'] };
 
+// ------------------------------------------------------------------ conta do cliente
+const STATUS_PEDIDO = { NOVO: 'Recebido', EM_PREPARO: 'Preparando', SAIU: 'A caminho / pronto', ENTREGUE: 'Concluído', CANCELADO: 'Cancelado' };
+const dataCurta = (iso) => new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+function Conta({ c, conta, pedidos, aoAutenticar, aoSair, aoVoltar, aoRepetir, aoAcompanhar, aoAtualizar }) {
+  const [modo, setModo] = useState('entrar');
+  const [d, setD] = useState({ nome: '', email: '', telefone: '', senha: '' });
+  const [dados, setDados] = useState(() => ({ nome: conta?.nome ?? '', telefone: mascaraTelefone(conta?.telefone ?? ''), endereco: conta?.endereco ?? '', bairroId: conta?.bairroId ? String(conta.bairroId) : '' }));
+  const [erro, setErro] = useState('');
+  const [msg, setMsg] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  const campo = 'w-full rounded-xl border border-slate-300 px-3 py-3 text-base';
+
+  const enviar = async (e) => {
+    e.preventDefault();
+    setErro(''); setOcupado(true);
+    try {
+      const r = modo === 'criar'
+        ? await api.post('/api/publico/pizza/conta/criar', { nome: d.nome, email: d.email, telefone: d.telefone, senha: d.senha })
+        : await api.post('/api/publico/pizza/conta/entrar', { email: d.email, senha: d.senha });
+      aoAutenticar(r.cliente);
+    } catch (x) { setErro(x.message); } finally { setOcupado(false); }
+  };
+  const salvar = async (e) => {
+    e.preventDefault();
+    setErro(''); setMsg(''); setOcupado(true);
+    try {
+      const r = await api.post('/api/publico/pizza/conta/dados', { nome: dados.nome, telefone: dados.telefone, endereco: dados.endereco, bairroId: dados.bairroId ? Number(dados.bairroId) : null });
+      aoAtualizar(r.cliente); setMsg('Dados salvos.');
+    } catch (x) { setErro(x.message); } finally { setOcupado(false); }
+  };
+
+  return (
+    <div className="mx-auto min-h-screen max-w-lg bg-nsp-creme pb-10">
+      <header className="sticky top-0 z-20 flex items-center gap-2 bg-nsp px-3 py-3 text-white">
+        <button type="button" onClick={aoVoltar} aria-label="Voltar" className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15"><Icone nome="voltar" /></button>
+        <h1 className="font-bold">{conta ? 'Minha conta' : 'Entrar ou criar conta'}</h1>
+      </header>
+      <div className="space-y-4 p-4">
+        {erro && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{erro}</p>}
+
+        {!conta ? (
+          <form onSubmit={enviar} className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+            <div className="grid grid-cols-2 gap-2" role="tablist">
+              {[['entrar', 'Já tenho conta'], ['criar', 'Criar conta']].map(([k, t]) => (
+                <button key={k} type="button" role="tab" aria-selected={modo === k} onClick={() => { setModo(k); setErro(''); }} className={`rounded-xl border-2 py-2.5 text-sm font-semibold ${modo === k ? 'border-nsp bg-nsp-claro text-nsp-escuro' : 'border-slate-200'}`}>{t}</button>
+              ))}
+            </div>
+            {modo === 'criar' && (
+              <>
+                <label className="block text-sm font-medium">Nome<input className={`${campo} mt-1`} autoComplete="name" value={d.nome} onChange={(e) => setD({ ...d, nome: e.target.value })} required /></label>
+                <label className="block text-sm font-medium">WhatsApp<input className={`${campo} mt-1`} inputMode="tel" autoComplete="tel" placeholder="(00) 00000-0000" value={d.telefone} onChange={(e) => setD({ ...d, telefone: mascaraTelefone(e.target.value) })} required /></label>
+              </>
+            )}
+            <label className="block text-sm font-medium">E-mail<input type="email" className={`${campo} mt-1`} autoComplete="email" value={d.email} onChange={(e) => setD({ ...d, email: e.target.value })} required /></label>
+            <label className="block text-sm font-medium">Senha<input type="password" className={`${campo} mt-1`} autoComplete={modo === 'criar' ? 'new-password' : 'current-password'} value={d.senha} onChange={(e) => setD({ ...d, senha: e.target.value })} required /></label>
+            {modo === 'criar' && <p className="text-xs text-slate-500">Mínimo de 8 caracteres, com letras e números.</p>}
+            <button disabled={ocupado} className="h-12 w-full rounded-xl bg-nsp font-bold text-white disabled:opacity-50">{ocupado ? 'Aguarde…' : modo === 'criar' ? 'Criar minha conta' : 'Entrar'}</button>
+            <p className="text-center text-xs text-slate-500">Com a conta, seus dados e endereço ficam salvos e você vê seus pedidos anteriores.</p>
+          </form>
+        ) : (
+          <>
+            <form onSubmit={salvar} className="space-y-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+              <h2 className="font-bold">Meus dados</h2>
+              <p className="text-sm text-slate-500">{conta.email}</p>
+              <label className="block text-sm font-medium">Nome<input className={`${campo} mt-1`} value={dados.nome} onChange={(e) => setDados({ ...dados, nome: e.target.value })} /></label>
+              <label className="block text-sm font-medium">WhatsApp<input className={`${campo} mt-1`} inputMode="tel" value={dados.telefone} onChange={(e) => setDados({ ...dados, telefone: mascaraTelefone(e.target.value) })} /></label>
+              <label className="block text-sm font-medium">Bairro
+                <select className={`${campo} mt-1`} value={dados.bairroId} onChange={(e) => setDados({ ...dados, bairroId: e.target.value })}>
+                  <option value="">Selecione</option>
+                  {c.bairros.map((b) => <option key={b.id} value={b.id}>{b.nome}</option>)}
+                </select>
+              </label>
+              <label className="block text-sm font-medium">Rua, número e complemento<input className={`${campo} mt-1`} value={dados.endereco} onChange={(e) => setDados({ ...dados, endereco: e.target.value })} /></label>
+              {msg && <p className="text-sm font-semibold text-emerald-700">{msg}</p>}
+              <button disabled={ocupado} className="h-11 w-full rounded-xl border border-nsp font-semibold text-nsp disabled:opacity-50">Salvar dados</button>
+            </form>
+
+            <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
+              <h2 className="mb-2 font-bold">Meus pedidos</h2>
+              {pedidos.length === 0 && <p className="text-sm text-slate-500">Você ainda não fez pedidos com esta conta.</p>}
+              <ul className="divide-y divide-slate-100">
+                {pedidos.map((p) => (
+                  <li key={p.codigo} className="py-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-bold">#{p.codigo} <span className="font-normal text-slate-500">· {dataCurta(p.criadoEm)}</span></p>
+                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${p.status === 'CANCELADO' ? 'bg-red-100 text-red-800' : p.status === 'ENTREGUE' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>{STATUS_PEDIDO[p.status]}</span>
+                    </div>
+                    <p className="mt-1 text-sm text-slate-600">{p.itens.map((i) => `${i.qtd}× ${i.nome}${i.tamanho ? ` (${i.tamanho})` : ''}`).join(', ')}</p>
+                    <p className="text-sm font-semibold">{moeda(p.total)}</p>
+                    <div className="mt-2 flex gap-2">
+                      {!['ENTREGUE', 'CANCELADO'].includes(p.status) && <button type="button" onClick={() => aoAcompanhar(p)} className="rounded-lg border border-nsp px-3 py-1.5 text-sm font-semibold text-nsp">Acompanhar</button>}
+                      {p.repetivel && <button type="button" onClick={() => aoRepetir(p)} className="rounded-lg bg-nsp px-3 py-1.5 text-sm font-semibold text-white">Pedir novamente</button>}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+            <button type="button" onClick={aoSair} className="w-full rounded-xl border border-slate-300 py-3 font-semibold text-slate-700">Sair da conta</button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function Pedido() {
   const [c, setC] = useState(null);
   const [erroCarga, setErroCarga] = useState('');
@@ -348,7 +455,17 @@ export default function Pedido() {
   const [enviando, setEnviando] = useState(false);
   const [resposta, setResposta] = useState(() => ler('nsp_pedido', null));
   const [tentou, setTentou] = useState(false);
+  const [conta, setConta] = useState(null);
+  const [pedidosConta, setPedidosConta] = useState([]);
+  const [voltarPara, setVoltarPara] = useState('cardapio');
   const refs = useRef({});
+
+  // dados da conta preenchem o formulário do pedido
+  const aplicarConta = (cli) => setF((x) => ({ ...x, nome: cli.nome || x.nome, telefone: cli.telefone ? mascaraTelefone(cli.telefone) : x.telefone, endereco: cli.endereco || x.endereco, bairroId: cli.bairroId ? String(cli.bairroId) : x.bairroId }));
+  const carregarConta = () => api.get('/api/publico/pizza/conta').then((r) => { setConta(r.cliente); setPedidosConta(r.pedidos); if (r.cliente) aplicarConta(r.cliente); }).catch(() => {});
+  useEffect(() => { carregarConta(); }, []);
+  const abrirConta = (origem) => { setVoltarPara(origem); setTela('conta'); };
+  const sairDaConta = async () => { try { await api.post('/api/publico/pizza/conta/sair', {}); } catch { /* segue */ } setConta(null); setPedidosConta([]); setTela('cardapio'); };
 
   useEffect(() => { document.title = 'NSP Comercial de Alimentos — Peça online'; }, []);
   useEffect(() => {
@@ -403,6 +520,25 @@ export default function Pedido() {
     });
     setAberto(null);
   };
+  const repetir = (p) => {
+    const linhas = [];
+    for (const i of p.itens) {
+      if (i.saborIds?.length) {
+        const sabores = i.saborIds.map((id) => c.itens.find((it) => it.id === id)).filter(Boolean).map((it) => ({ id: it.id, nome: it.nome }));
+        const tam = c.tamanhos.find((t) => t.id === i.tamanhoId);
+        if (!tam || sabores.length !== i.saborIds.length) continue;
+        linhas.push({ tipo: 'pizza', tamanhoId: tam.id, tamanho: tam.nome, sabores, qtd: i.qtd, obs: i.obs ?? '', preco: precoPizza(c, tam.id, sabores.map((sb) => sb.id)), chave: `p|${tam.id}|${sabores.map((sb) => sb.id).sort().join(',')}|${i.obs ?? ''}`, nome: sabores.map((sb) => sb.nome).join(' + ') });
+      } else if (i.itemId) {
+        const it = c.itens.find((x) => x.id === i.itemId);
+        const pr = it?.precos.find((q) => q.tamanhoId === null);
+        if (it && pr) linhas.push({ tipo: it.tipo, itemId: it.id, nome: it.nome, qtd: i.qtd, obs: i.obs ?? '', preco: pr.preco, chave: `i|${it.id}|${i.obs ?? ''}` });
+      }
+    }
+    if (!linhas.length) { setErro('Esses itens não estão mais no cardápio.'); return; }
+    setCarrinho(linhas);
+    setErro('');
+    setTela('finalizar');
+  };
   const mudarQtd = (k, d) => setCarrinho((cs) => cs.map((x, i) => (i === k ? { ...x, qtd: Math.min(20, x.qtd + d) } : x)).filter((x) => x.qtd > 0));
 
   const problemas = [];
@@ -432,6 +568,7 @@ export default function Pedido() {
       const completo = { ...r, tipo: f.tipo };
       guardar('nsp_pedido', completo);
       setCarrinho([]);
+      if (conta) carregarConta();
       if (r.checkoutUrl) { window.location.href = r.checkoutUrl; return; }
       setResposta(completo); setTela('cardapio');
     } catch (x) { setErro(x.message); } finally { setEnviando(false); }
@@ -447,6 +584,14 @@ export default function Pedido() {
     );
   }
   if (resposta) return <Acompanhar resposta={resposta} tipo={resposta.tipo ?? 'ENTREGA'} aoNovo={() => { limpar('nsp_pedido'); setResposta(null); }} />;
+
+  if (tela === 'conta') {
+    return <Conta c={c} conta={conta} pedidos={pedidosConta} aoVoltar={() => setTela(voltarPara)} aoSair={sairDaConta}
+      aoAutenticar={async (cli) => { setConta(cli); aplicarConta(cli); await carregarConta(); setTela(voltarPara); }}
+      aoAtualizar={(cli) => { setConta(cli); aplicarConta(cli); }}
+      aoRepetir={repetir}
+      aoAcompanhar={(p) => { const r = { codigo: p.codigo, total: p.total, pagamento: p.pagamento, tipo: p.tipo }; guardar('nsp_pedido', r); setResposta(r); }} />;
+  }
 
   const campo = (invalido) => `w-full rounded-xl border px-3 py-3 text-base ${invalido ? 'border-red-400 bg-red-50' : 'border-slate-300'}`;
 
@@ -510,6 +655,11 @@ export default function Pedido() {
 
           <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5">
             <h2 className="mb-3 font-bold">Seus dados</h2>
+            {conta ? (
+              <p className="mb-3 flex items-center justify-between rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900"><span>Conta: <b>{conta.email}</b></span><button type="button" className="font-semibold underline" onClick={() => abrirConta('finalizar')}>Minha conta</button></p>
+            ) : (
+              <button type="button" onClick={() => abrirConta('finalizar')} className="mb-3 w-full rounded-xl border-2 border-dashed border-nsp bg-nsp-claro py-3 text-sm font-semibold text-nsp-escuro">Entre ou crie sua conta para salvar seus dados</button>
+            )}
             <div className="space-y-3">
               <label className="block text-sm font-medium">Nome
                 <input className={`${campo(tentou && f.nome.trim().length < 2)} mt-1`} autoComplete="name" value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} />
@@ -517,7 +667,7 @@ export default function Pedido() {
               <label className="block text-sm font-medium">WhatsApp
                 <input className={`${campo(tentou && soNumeros(f.telefone).length < 10)} mt-1`} inputMode="tel" autoComplete="tel" placeholder="(00) 00000-0000" value={f.telefone} onChange={(e) => setF({ ...f, telefone: mascaraTelefone(e.target.value) })} />
               </label>
-              <p className="text-xs text-slate-500">Seus dados ficam salvos neste aparelho para o próximo pedido ser mais rápido.</p>
+              <p className="text-xs text-slate-500">{conta ? 'Seu endereço e contato ficam salvos na sua conta.' : 'Seus dados ficam salvos neste aparelho para o próximo pedido ser mais rápido.'}</p>
             </div>
           </section>
 
@@ -572,7 +722,12 @@ export default function Pedido() {
   return (
     <div className="mx-auto min-h-screen max-w-2xl bg-nsp-creme pb-28">
       <header className="bg-nsp px-4 pb-8 pt-4 text-white">
-        <Marca />
+        <div className="flex items-center justify-between gap-3">
+          <Marca />
+          <button type="button" onClick={() => abrirConta('cardapio')} className="flex items-center gap-1.5 rounded-full bg-white/15 px-3.5 py-1.5 text-sm font-semibold">
+            <Icone nome="usuario" className="h-4 w-4" />{conta ? `Olá, ${conta.nome.split(' ')[0]}` : 'Entrar'}
+          </button>
+        </div>
         <h1 className="mt-4 text-2xl font-extrabold leading-tight">{c.nome}</h1>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
           <span className={`flex items-center gap-1.5 rounded-full px-3 py-1 font-semibold ${c.aberta ? 'bg-emerald-500' : 'bg-slate-700'}`}><span className="h-2 w-2 rounded-full bg-white" />{c.aberta ? 'Aberto agora' : 'Fechado no momento'}</span>

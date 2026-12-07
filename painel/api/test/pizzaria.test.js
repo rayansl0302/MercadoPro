@@ -259,4 +259,52 @@ describe('pizzaria online', () => {
     const d = (await app.inject({ method: 'GET', url: '/api/publico/pizza/cardapio' })).json();
     expect(d.itens.map((i) => i.nome)).toEqual(['Calabresa', 'Mussarela', 'Portuguesa']);
   });
+
+  describe('conta do cliente', () => {
+    const conta = { nome: 'Joana Lima', email: 'Joana@Exemplo.com', telefone: '(71) 98888-7777', senha: 'Senha1234' };
+    const pub = (method, url, payload, cookieCli) => app.inject({ method, url, payload, headers: cookieCli ? { cookie: cookieCli } : {} });
+    const cookieDe = (r) => String(r.headers['set-cookie']).split(';')[0];
+
+    it('cria a conta, exige senha boa, não repete e-mail, entra e sai', async () => {
+      expect((await pub('POST', '/api/publico/pizza/conta/criar', { ...conta, senha: 'curta' })).statusCode).toBe(422);
+      const r = await pub('POST', '/api/publico/pizza/conta/criar', conta);
+      expect(r.statusCode).toBe(200);
+      expect(r.headers['set-cookie']).toMatch(/HttpOnly/i);
+      const ck = cookieDe(r);
+      expect((await pub('GET', '/api/publico/pizza/conta', undefined, ck)).json().cliente).toMatchObject({ nome: 'Joana Lima', email: 'joana@exemplo.com', telefone: '71988887777' });
+      expect((await pub('POST', '/api/publico/pizza/conta/criar', conta)).statusCode).toBe(409);
+      expect((await pub('GET', '/api/publico/pizza/conta')).json().cliente).toBeNull();
+      expect((await pub('POST', '/api/publico/pizza/conta/entrar', { email: 'joana@exemplo.com', senha: 'errada123' })).statusCode).toBe(401);
+      const e = await pub('POST', '/api/publico/pizza/conta/entrar', { email: 'JOANA@exemplo.com', senha: 'Senha1234' });
+      expect(e.statusCode).toBe(200);
+      const ck2 = cookieDe(e);
+      await pub('POST', '/api/publico/pizza/conta/sair', {}, ck2);
+      expect((await pub('GET', '/api/publico/pizza/conta', undefined, ck2)).json().cliente).toBeNull();
+    });
+
+    it('bloqueia depois de várias senhas erradas', async () => {
+      await pub('POST', '/api/publico/pizza/conta/criar', conta);
+      let ultimo;
+      for (let i = 0; i < 5; i += 1) ultimo = await pub('POST', '/api/publico/pizza/conta/entrar', { email: conta.email, senha: `errada${i}x` });
+      expect(ultimo.statusCode).toBe(401);
+      expect((await pub('POST', '/api/publico/pizza/conta/entrar', { email: conta.email, senha: 'Senha1234' })).statusCode).toBe(423);
+    });
+
+    it('pedido feito logado vai para o histórico, guarda o endereço e pode ser repetido', async () => {
+      const c = await montarCardapio();
+      const ck = cookieDe(await pub('POST', '/api/publico/pizza/conta/criar', conta));
+      const r = await pub('POST', '/api/publico/pizza/pedido', pedidoBase(c, { nome: 'Joana', endereco: 'Rua das Flores, 5' }), ck);
+      expect(r.statusCode).toBe(200);
+      const m = (await pub('GET', '/api/publico/pizza/conta', undefined, ck)).json();
+      expect(m.pedidos).toHaveLength(1);
+      expect(m.pedidos[0]).toMatchObject({ codigo: r.json().codigo, repetivel: true });
+      expect(m.cliente).toMatchObject({ endereco: 'Rua das Flores, 5', bairroId: c.bairro });
+      // pedido sem login não aparece no histórico de ninguém
+      await pub('POST', '/api/publico/pizza/pedido', pedidoBase(c));
+      expect((await pub('GET', '/api/publico/pizza/conta', undefined, ck)).json().pedidos).toHaveLength(1);
+      const d = await pub('POST', '/api/publico/pizza/conta/dados', { nome: 'Joana L.', telefone: '71988887777', endereco: 'Av. B, 9', bairroId: c.bairro }, ck);
+      expect(d.json().cliente).toMatchObject({ nome: 'Joana L.', endereco: 'Av. B, 9' });
+      expect((await pub('POST', '/api/publico/pizza/conta/dados', { nome: 'X', telefone: '71988887777' })).statusCode).toBe(401);
+    });
+  });
 });

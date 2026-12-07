@@ -3,6 +3,7 @@ import { carregarConfig } from './config.js';
 import { criarPool } from './db.js';
 import { expirarCiclosParados } from './ciclo.js';
 import { limparSessoesVencidas } from './auth.js';
+import { limparSessoesClientes } from './pizzacliente.js';
 import { migrar } from './migrate.js';
 import { expirarPedidos } from './pedidos.js';
 
@@ -32,6 +33,7 @@ const manutencao = setInterval(async () => {
     await expirarPedidos(pool);
     await expirarCiclosParados(pool, config.cicloValidadeMinutos);
     await limparSessoesVencidas(pool);
+    await limparSessoesClientes(pool);
   } catch (erro) {
     app.log.error(erro, 'manutenção falhou');
   }

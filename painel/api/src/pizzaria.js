@@ -256,7 +256,7 @@ async function cadastrarClienteNaLoja(pool, config, loja, { nome, telefone, ende
   }
 }
 
-export async function criarPedidoPublico(pool, config, loja, corpo) {
+export async function criarPedidoPublico(pool, config, loja, corpo, clienteId = null) {
   const p = esqPedido.parse(corpo);
   const cfgR = await pool.query('SELECT * FROM painel.pz_config WHERE loja_id = $1', [loja.id]);
   const cfg = cfgR.rows[0] ? mapConfig(cfgR.rows[0]) : null;
@@ -278,7 +278,7 @@ export async function criarPedidoPublico(pool, config, loja, corpo) {
       const preco = primeiro.precos.find((pr) => pr.tamanhoId === null);
       if (!preco) throw new ErroHttp(422, `${primeiro.nome} está sem preço.`);
       subtotalC += centavos(preco.preco) * x.qtd;
-      return { nome: primeiro.nome, tamanho: '', sabores: [], qtd: x.qtd, preco: preco.preco, obs: x.obs };
+      return { nome: primeiro.nome, tamanho: '', sabores: [], qtd: x.qtd, preco: preco.preco, obs: x.obs, itemId: primeiro.id };
     }
     // pizza: tamanho válido, sabores distintos e no máximo o que o tamanho aceita
     const tam = tamanhoPorId.get(x.tamanhoId);
@@ -294,7 +294,7 @@ export async function criarPedidoPublico(pool, config, loja, corpo) {
     const unitC = cfg.precoSabores === 'MEDIA' ? Math.round(precosC.reduce((a, b) => a + b, 0) / precosC.length) : Math.max(...precosC);
     subtotalC += unitC * x.qtd;
     const nomes = ids.map((id) => itemPorId.get(id).nome);
-    return { nome: nomes.join(' + '), tamanho: tam.nome, sabores: nomes, qtd: x.qtd, preco: unitC / 100, obs: x.obs };
+    return { nome: nomes.join(' + '), tamanho: tam.nome, sabores: nomes, qtd: x.qtd, preco: unitC / 100, obs: x.obs, saborIds: ids, tamanhoId: tam.id };
   });
   if (centavos(cfg.pedidoMinimo) > subtotalC) throw new ErroHttp(422, `Pedido mínimo: R$ ${cfg.pedidoMinimo.toFixed(2).replace('.', ',')}.`);
 
@@ -316,10 +316,10 @@ export async function criarPedidoPublico(pool, config, loja, corpo) {
   for (let t = 0; t < 5 && !pedido; t += 1) {
     try {
       const r = await pool.query(
-        `INSERT INTO painel.pz_pedidos (loja_id, codigo, nome, telefone, tipo, endereco, bairro, itens, subtotal, taxa_entrega, total, pagamento, troco_para, observacao)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14) RETURNING id, codigo`,
+        `INSERT INTO painel.pz_pedidos (loja_id, codigo, nome, telefone, tipo, endereco, bairro, itens, subtotal, taxa_entrega, total, pagamento, troco_para, observacao, cliente_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,$13,$14,$15) RETURNING id, codigo`,
         [loja.id, novoCodigo(), p.nome, p.telefone, p.tipo, p.tipo === 'ENTREGA' ? p.endereco : '', bairro, JSON.stringify(itens), emReais(subtotalC), emReais(taxaC), emReais(totalC),
-          p.pagamento, p.pagamento === 'DINHEIRO' && p.trocoPara > 0 ? p.trocoPara : null, p.observacao]);
+          p.pagamento, p.pagamento === 'DINHEIRO' && p.trocoPara > 0 ? p.trocoPara : null, p.observacao, clienteId]);
       pedido = r.rows[0];
     } catch (e) {
       if (e.code !== '23505') throw e;   // código repetido: sorteia outro
@@ -327,6 +327,12 @@ export async function criarPedidoPublico(pool, config, loja, corpo) {
   }
   if (!pedido) throw new ErroHttp(500, 'Não foi possível registrar o pedido. Tente de novo.');
 
+  // cliente logado: guarda o contato e o último endereço de entrega para o próximo pedido
+  if (clienteId) {
+    await pool.query(
+      `UPDATE painel.pz_clientes SET telefone = $2, endereco = CASE WHEN $3 THEN $4 ELSE endereco END, bairro_id = CASE WHEN $3 THEN $5 ELSE bairro_id END WHERE id = $1`,
+      [clienteId, p.telefone, p.tipo === 'ENTREGA', p.endereco, p.bairroId ?? null]).catch(() => {});
+  }
   await cadastrarClienteNaLoja(pool, config, loja, { nome: p.nome, telefone: p.telefone, endereco: p.tipo === 'ENTREGA' ? p.endereco : '', bairro });
 
   const resposta = { codigo: pedido.codigo, total: totalC / 100, pagamento: p.pagamento };
