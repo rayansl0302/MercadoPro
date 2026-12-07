@@ -172,6 +172,7 @@ const mapPedido = (p) => ({
   id: Number(p.id), codigo: p.codigo, status: p.status, nome: p.nome, telefone: p.telefone, tipo: p.tipo, endereco: p.endereco, bairro: p.bairro,
   itens: p.itens, subtotal: Number(p.subtotal), taxaEntrega: Number(p.taxa_entrega), total: Number(p.total), pagamento: p.pagamento, mpStatus: p.mp_status,
   trocoPara: p.troco_para === null ? null : Number(p.troco_para), observacao: p.observacao, pago: p.pago, criadoEm: p.criado_em,
+  mpPagamentoId: p.mp_payment_id ?? null, comConta: Boolean(p.cliente_id),
 });
 
 export async function listarPedidos(pool, loja) {

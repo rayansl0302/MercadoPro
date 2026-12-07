@@ -38,7 +38,7 @@ function SeloPagamento({ p }) {
   return <span className="rounded bg-amber-500 px-2 py-1 text-xs font-bold text-white">AGUARDANDO PAGAMENTO · {FORMA(p)}{p.mpStatus ? ` (${p.mpStatus})` : ''}</span>;
 }
 
-function CartaoPedido({ p, posicao, podeAgir, agir }) {
+function CartaoPedido({ p, posicao, podeAgir, agir, aoDetalhar }) {
   const bloqueado = !liberado(p) && ['NOVO', 'EM_PREPARO'].includes(p.status);
   const borda = p.status === 'CANCELADO' ? 'border-slate-300 opacity-70' : bloqueado ? 'border-amber-500' : liberado(p) ? 'border-emerald-500' : 'border-slate-300';
   return (
@@ -61,18 +61,19 @@ function CartaoPedido({ p, posicao, podeAgir, agir }) {
       {p.observacao && <p className="mt-1 text-sm italic">Obs.: {p.observacao}</p>}
       <p className="mt-2 text-sm">Total <b>{moeda(p.total)}</b> <span className="text-slate-500">(itens {moeda(p.subtotal)} + entrega {moeda(p.taxaEntrega)})</span></p>
       {bloqueado && <p className="mt-2 rounded bg-amber-50 p-2 text-sm font-semibold text-amber-800">Não produzir: o pagamento ainda não foi confirmado.</p>}
-      {podeAgir && (
+      {(
         <div className="mt-3 flex flex-wrap gap-2">
-          {PROXIMO[p.status] && <button type="button" disabled={bloqueado} title={bloqueado ? 'Aguardando pagamento' : ''} className={botao} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/status`, { status: PROXIMO[p.status][0] })}>{PROXIMO[p.status][1]}</button>}
-          {!p.pago && p.status !== 'CANCELADO' && !['PIX', 'MP'].includes(p.pagamento) && <button type="button" className={secundario} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/pago`)}>Marcar como pago</button>}
-          {['NOVO', 'EM_PREPARO'].includes(p.status) && <button type="button" className={secundario} onClick={() => { if (window.confirm('Cancelar este pedido?')) agir(`/api/painel/pizzaria/pedidos/${p.id}/status`, { status: 'CANCELADO' }); }}>Cancelar</button>}
+          <button type="button" className={`${secundario} font-semibold`} onClick={() => aoDetalhar(p)}>Ver detalhes</button>
+          {podeAgir && PROXIMO[p.status] && <button type="button" disabled={bloqueado} title={bloqueado ? 'Aguardando pagamento' : ''} className={botao} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/status`, { status: PROXIMO[p.status][0] })}>{PROXIMO[p.status][1]}</button>}
+          {podeAgir && !p.pago && p.status !== 'CANCELADO' && !['PIX', 'MP'].includes(p.pagamento) && <button type="button" className={secundario} onClick={() => agir(`/api/painel/pizzaria/pedidos/${p.id}/pago`)}>Marcar como pago</button>}
+          {podeAgir && ['NOVO', 'EM_PREPARO'].includes(p.status) && <button type="button" className={secundario} onClick={() => { if (window.confirm('Cancelar este pedido?')) agir(`/api/painel/pizzaria/pedidos/${p.id}/status`, { status: 'CANCELADO' }); }}>Cancelar</button>}
         </div>
       )}
     </div>
   );
 }
 
-function Grupo({ titulo, dica, cor, lista, numerar, podeAgir, agir }) {
+function Grupo({ titulo, dica, cor, lista, numerar, podeAgir, agir, aoDetalhar }) {
   if (!lista.length) return null;
   return (
     <section className="space-y-3">
@@ -80,8 +81,78 @@ function Grupo({ titulo, dica, cor, lista, numerar, podeAgir, agir }) {
         <h3 className="font-bold">{titulo} ({lista.length})</h3>
         {dica && <p className="text-xs">{dica}</p>}
       </div>
-      {lista.map((p, k) => <CartaoPedido key={p.id} p={p} posicao={numerar ? k + 1 : null} podeAgir={podeAgir} agir={agir} />)}
+      {lista.map((p, k) => <CartaoPedido key={p.id} p={p} posicao={numerar ? k + 1 : null} podeAgir={podeAgir} agir={agir} aoDetalhar={aoDetalhar} />)}
     </section>
+  );
+}
+
+const telBonito = (t) => { const n = String(t).replace(/\D/g, ''); return n.length === 11 ? `(${n.slice(0, 2)}) ${n.slice(2, 7)}-${n.slice(7)}` : n.length === 10 ? `(${n.slice(0, 2)}) ${n.slice(2, 6)}-${n.slice(6)}` : t; };
+const dataHora = (iso) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const MP_STATUS = { approved: 'Aprovado', pending: 'Pendente', in_process: 'Em análise', rejected: 'Recusado', cancelled: 'Cancelado', authorized: 'Autorizado', in_mediation: 'Em mediação', refunded: 'Devolvido' };
+
+function Linha({ rotulo, children }) {
+  return <div className="flex justify-between gap-4 border-b border-slate-100 py-2 text-sm last:border-0"><dt className="text-slate-500">{rotulo}</dt><dd className="text-right font-medium">{children}</dd></div>;
+}
+
+function DetalhePedido({ p, aoFechar }) {
+  useEffect(() => {
+    const tecla = (e) => { if (e.key === 'Escape') aoFechar(); };
+    window.addEventListener('keydown', tecla);
+    return () => window.removeEventListener('keydown', tecla);
+  }, [aoFechar]);
+  const zap = `https://wa.me/55${String(p.telefone).replace(/\D/g, '')}`;
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" role="dialog" aria-modal="true" aria-label={`Detalhes do pedido ${p.codigo}`} onClick={aoFechar}>
+      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold">Pedido #{p.codigo}</h2>
+            <p className="text-sm text-slate-500">Recebido em {dataHora(p.criadoEm)}</p>
+          </div>
+          <button type="button" onClick={aoFechar} className={secundario} aria-label="Fechar">Fechar</button>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Selo texto={NOME[p.status]} tom={TOM[p.status]} />
+          <SeloPagamento p={p} />
+          <span className={`rounded px-2 py-1 text-xs font-bold text-white ${p.tipo === 'ENTREGA' ? 'bg-violet-700' : 'bg-slate-800'}`}>{p.tipo === 'ENTREGA' ? 'ENTREGAR NO ENDEREÇO' : 'CLIENTE RETIRA NA LOJA'}</span>
+        </div>
+
+        <h3 className="mt-4 font-bold">Cliente</h3>
+        <dl>
+          <Linha rotulo="Nome">{p.nome}{p.comConta ? <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs">com conta</span> : null}</Linha>
+          <Linha rotulo="WhatsApp"><a className="text-marca-escuro underline" href={zap} target="_blank" rel="noreferrer">{telBonito(p.telefone)}</a></Linha>
+          {p.tipo === 'ENTREGA' && <Linha rotulo="Endereço">{p.endereco}</Linha>}
+          {p.tipo === 'ENTREGA' && <Linha rotulo="Bairro">{p.bairro}</Linha>}
+        </dl>
+
+        <h3 className="mt-4 font-bold">Itens</h3>
+        <ul className="divide-y divide-slate-100">
+          {p.itens.map((i, k) => (
+            <li key={k} className="flex justify-between gap-4 py-2 text-sm">
+              <span>
+                <b>{i.qtd}×</b> {i.sabores?.length > 1 ? `Pizza ${i.tamanho}` : `${i.nome}${i.tamanho ? ` (${i.tamanho})` : ''}`}
+                {i.sabores?.length > 1 && <span className="block text-slate-600">{i.sabores.map((sb) => `1/${i.sabores.length} ${sb}`).join(' · ')}</span>}
+                {i.obs && <span className="block italic text-slate-600">Obs.: {i.obs}</span>}
+              </span>
+              <span className="shrink-0 text-right">{moeda(i.preco * i.qtd)}<span className="block text-xs text-slate-400">{moeda(i.preco)} cada</span></span>
+            </li>
+          ))}
+        </ul>
+        {p.observacao && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm"><b>Observação do pedido:</b> {p.observacao}</p>}
+
+        <h3 className="mt-4 font-bold">Valores e pagamento</h3>
+        <dl>
+          <Linha rotulo="Itens">{moeda(p.subtotal)}</Linha>
+          <Linha rotulo="Taxa de entrega">{moeda(p.taxaEntrega)}</Linha>
+          <Linha rotulo="Total"><span className="text-base font-bold">{moeda(p.total)}</span></Linha>
+          <Linha rotulo="Forma de pagamento">{FORMA(p)}</Linha>
+          <Linha rotulo="Situação"><b className={p.pago ? 'text-emerald-700' : 'text-amber-700'}>{p.pago ? 'Pago' : 'Não pago'}</b></Linha>
+          {p.pagamento === 'DINHEIRO' && p.trocoPara ? <Linha rotulo="Troco para">{moeda(p.trocoPara)} (troco de {moeda(Math.max(0, p.trocoPara - p.total))})</Linha> : null}
+          {['MP', 'PIX'].includes(p.pagamento) && <Linha rotulo="Status no Mercado Pago">{p.mpStatus ? (MP_STATUS[p.mpStatus] ?? p.mpStatus) : 'Aguardando pagamento'}</Linha>}
+          {p.mpPagamentoId && <Linha rotulo="Nº do pagamento (Mercado Pago)">{p.mpPagamentoId}</Linha>}
+        </dl>
+      </div>
+    </div>
   );
 }
 
@@ -89,10 +160,12 @@ export function PedidosOnline({ podeAgir }) {
   const [lista, setLista] = useState(null);
   const [erro, setErro] = useState('');
   const [, tic] = useState(0);
+  const [detalhe, setDetalhe] = useState(null);
   const carregar = () => api.get('/api/painel/pizzaria/pedidos').then((r) => setLista(r.pedidos)).catch((e) => setErro(e.message));
   useEffect(() => { carregar(); const t = setInterval(() => { carregar(); tic((n) => n + 1); }, 15000); return () => clearInterval(t); }, []);
   const agir = async (url, corpo = {}) => { setErro(''); try { await api.post(url, corpo); carregar(); } catch (e) { setErro(e.message); } };
   if (!lista) return <Erro t={erro} />;
+  const atual = detalhe ? lista.find((x) => x.id === detalhe) : null;
   const maisAntigo = (a, b) => new Date(a.criadoEm) - new Date(b.criadoEm);
   const fila = lista.filter((p) => ['NOVO', 'EM_PREPARO'].includes(p.status) && liberado(p)).sort(maisAntigo);
   const aguardando = lista.filter((p) => p.status === 'NOVO' && !liberado(p)).sort(maisAntigo);
@@ -107,10 +180,11 @@ export function PedidosOnline({ podeAgir }) {
         <div className="rounded-lg bg-sky-100 p-2 text-sky-900"><b className="block text-2xl">{saiu.length}</b>saíram / prontos</div>
       </div>
       {lista.length === 0 && <p className="text-sm text-slate-500">Nenhum pedido ainda. A atualização é automática.</p>}
-      <Grupo titulo="Produzir agora" dica="Pagos, ou a cobrar na entrega/retirada. Na ordem de chegada: o 1º é o mais antigo." cor="bg-emerald-600 text-white" lista={fila} numerar podeAgir={podeAgir} agir={agir} />
-      <Grupo titulo="Aguardando pagamento — NÃO PRODUZIR" dica="Só entram na fila de produção depois que o Mercado Pago confirmar o pagamento." cor="bg-amber-500 text-white" lista={aguardando} podeAgir={podeAgir} agir={agir} />
-      <Grupo titulo="Saíram / prontos" cor="bg-sky-600 text-white" lista={saiu} podeAgir={podeAgir} agir={agir} />
-      <Grupo titulo="Encerrados (últimas 24 h)" cor="bg-slate-300 text-slate-800" lista={encerrados} podeAgir={false} agir={agir} />
+      <Grupo titulo="Produzir agora" dica="Pagos, ou a cobrar na entrega/retirada. Na ordem de chegada: o 1º é o mais antigo." cor="bg-emerald-600 text-white" lista={fila} numerar podeAgir={podeAgir} agir={agir} aoDetalhar={(p) => setDetalhe(p.id)} />
+      <Grupo titulo="Aguardando pagamento — NÃO PRODUZIR" dica="Só entram na fila de produção depois que o Mercado Pago confirmar o pagamento." cor="bg-amber-500 text-white" lista={aguardando} podeAgir={podeAgir} agir={agir} aoDetalhar={(p) => setDetalhe(p.id)} />
+      <Grupo titulo="Saíram / prontos" cor="bg-sky-600 text-white" lista={saiu} podeAgir={podeAgir} agir={agir} aoDetalhar={(p) => setDetalhe(p.id)} />
+      <Grupo titulo="Encerrados (últimas 24 h)" cor="bg-slate-300 text-slate-800" lista={encerrados} podeAgir={false} agir={agir} aoDetalhar={(p) => setDetalhe(p.id)} />
+      {atual && <DetalhePedido p={atual} aoFechar={() => setDetalhe(null)} />}
     </div>
   );
 }
