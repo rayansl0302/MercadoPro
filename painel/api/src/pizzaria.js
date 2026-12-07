@@ -52,9 +52,12 @@ async function lerCardapio(pool, lojaId, { soAtivos }) {
 // Os tokens ficam só no ambiente do servidor.
 export async function configComModo(pool, config, loja) {
   const r = await pool.query('SELECT mp_modo FROM painel.pz_config WHERE loja_id = $1', [loja.id]);
-  const modo = r.rows[0]?.mp_modo ?? config.mpModo ?? 'teste';
-  const token = modo === 'producao' ? config.mpTokenProd : config.mpTokenTeste;
-  return { ...config, mpModo: modo, mpAccessToken: token || '' };
+  const escolhido = r.rows[0]?.mp_modo ?? null;
+  let modo = escolhido ?? config.mpModo ?? 'teste';
+  const doModo = (m) => (m === 'producao' ? config.mpTokenProd : config.mpTokenTeste) || '';
+  // sem escolha no painel e sem token do modo padrão: usa o único token que existir
+  if (!escolhido && !doModo(modo)) modo = modo === 'producao' ? 'teste' : 'producao';
+  return { ...config, mpModo: modo, mpAccessToken: doModo(modo) };
 }
 
 export async function salvarModoMp(pool, config, loja, modo) {

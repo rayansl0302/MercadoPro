@@ -224,6 +224,13 @@ describe('pizzaria online', () => {
     expect((await painelPost('/api/painel/pizzaria/mp-modo', { modo: 'voando' })).statusCode).toBe(422);
   });
 
+  it('sem modo escolhido e só com token de teste, o Mercado Pago funciona em teste', async () => {
+    const soTeste = criarApp({ pool, config: configTeste({ ambiente: 'production', mpModo: 'producao', mpTokenTeste: 'T', mpTokenProd: '', mpFetch: fakeMp }) });
+    await montarCardapio();
+    expect((await soTeste.inject({ method: 'GET', url: '/api/publico/pizza/cardapio' })).json().pagamentos.mp).toBe(true);
+    await soTeste.close();
+  });
+
   it('pedido Pix/Mercado Pago não pago não vai para produção', async () => {
     const c = await montarCardapio();
     await app.inject({ method: 'POST', url: '/api/publico/pizza/pedido', payload: pedidoBase(c) });
