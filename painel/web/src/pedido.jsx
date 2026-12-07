@@ -4,9 +4,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, moeda } from './api.js';
 
 // ------------------------------------------------------------------ utilidades
-const guardar = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sem armazenamento */ } };
-const ler = (k, padrao) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : padrao; } catch { return padrao; } };
-const limpar = (k) => { try { localStorage.removeItem(k); } catch { /* sem armazenamento */ } };
+// a loja vem do endereço: /pizza/<loja> (sem isso, vale a loja padrão). Sacola e dados salvos são separados por loja.
+const LOJA = (window.location.pathname.match(/^\/pizza\/([a-z0-9-]+)/i) || [])[1]?.toLowerCase() ?? '';
+const CAMINHO = LOJA ? `/pizza/${LOJA}` : '/pizza';
+const chaveLoja = (k) => (LOJA ? `${k}:${LOJA}` : k);
+const comLoja = (u) => (LOJA ? `${u}${u.includes('?') ? '&' : '?'}loja=${encodeURIComponent(LOJA)}` : u);
+const guardar = (k, v) => { try { localStorage.setItem(chaveLoja(k), JSON.stringify(v)); } catch { /* sem armazenamento */ } };
+const ler = (k, padrao) => { try { const v = localStorage.getItem(chaveLoja(k)); return v ? JSON.parse(v) : padrao; } catch { return padrao; } };
+const limpar = (k) => { try { localStorage.removeItem(chaveLoja(k)); } catch { /* sem armazenamento */ } };
+const apiLoja = { get: (u) => api.get(comLoja(u)), post: (u, b) => api.post(comLoja(u), b) };
 const soNumeros = (v) => String(v).replace(/\D/g, '');
 const mascaraTelefone = (v) => {
   const n = soNumeros(v).slice(0, 11);
@@ -113,7 +119,7 @@ function Acompanhar({ resposta, tipo, aoNovo }) {
   const [st, setSt] = useState(null);
   const [copiado, setCopiado] = useState(false);
   useEffect(() => {
-    const buscar = () => api.get(`/api/publico/pizza/pedido/${resposta.codigo}`).then(setSt).catch(() => {});
+    const buscar = () => apiLoja.get(`/api/publico/pizza/pedido/${resposta.codigo}`).then(setSt).catch(() => {});
     buscar();
     const t = setInterval(buscar, 8000);
     return () => clearInterval(t);
@@ -134,7 +140,7 @@ function Acompanhar({ resposta, tipo, aoNovo }) {
     setErroPg('');
     try {
       let url = st?.checkoutUrl ?? resposta.checkoutUrl;
-      if (recusado || !url) url = (await api.post(`/api/publico/pizza/pedido/${resposta.codigo}/pagar`)).checkoutUrl;
+      if (recusado || !url) url = (await apiLoja.post(`/api/publico/pizza/pedido/${resposta.codigo}/pagar`)).checkoutUrl;
       window.location.href = url;
     } catch (e) { setErroPg(e.message); }
   };
@@ -354,13 +360,13 @@ function Conta({ c, conta, pedidos, aoAutenticar, aoSair, aoVoltar, aoRepetir, a
     setErro(''); setMsg(''); setOcupado(true);
     try {
       if (modo === 'esqueci') {
-        await api.post('/api/publico/pizza/conta/esqueci', { email: d.email });
+        await apiLoja.post('/api/publico/pizza/conta/esqueci', { email: d.email });
         setMsg('Se este e-mail tiver conta, enviamos um link para criar uma nova senha. Confira também o spam. O link vale por 1 hora.');
         return;
       }
       const r = modo === 'criar'
-        ? await api.post('/api/publico/pizza/conta/criar', { nome: d.nome, email: d.email, telefone: d.telefone, senha: d.senha })
-        : await api.post('/api/publico/pizza/conta/entrar', { email: d.email, senha: d.senha });
+        ? await apiLoja.post('/api/publico/pizza/conta/criar', { nome: d.nome, email: d.email, telefone: d.telefone, senha: d.senha })
+        : await apiLoja.post('/api/publico/pizza/conta/entrar', { email: d.email, senha: d.senha });
       aoAutenticar(r.cliente);
     } catch (x) { setErro(x.message); } finally { setOcupado(false); }
   };
@@ -368,7 +374,7 @@ function Conta({ c, conta, pedidos, aoAutenticar, aoSair, aoVoltar, aoRepetir, a
     e.preventDefault();
     setErro(''); setMsg(''); setOcupado(true);
     try {
-      const r = await api.post('/api/publico/pizza/conta/dados', { nome: dados.nome, telefone: dados.telefone, endereco: dados.endereco, bairroId: dados.bairroId ? Number(dados.bairroId) : null });
+      const r = await apiLoja.post('/api/publico/pizza/conta/dados', { nome: dados.nome, telefone: dados.telefone, endereco: dados.endereco, bairroId: dados.bairroId ? Number(dados.bairroId) : null });
       aoAtualizar(r.cliente); setMsg('Dados salvos.');
     } catch (x) { setErro(x.message); } finally { setOcupado(false); }
   };
@@ -463,7 +469,7 @@ function Redefinir({ token, aoConcluir }) {
     e.preventDefault();
     if (senha !== repetir) { setErro('As senhas não são iguais.'); return; }
     setErro(''); setOcupado(true);
-    try { await api.post('/api/publico/pizza/conta/redefinir', { token, senha }); setFeito(true); } catch (x) { setErro(x.message); } finally { setOcupado(false); }
+    try { await apiLoja.post('/api/publico/pizza/conta/redefinir', { token, senha }); setFeito(true); } catch (x) { setErro(x.message); } finally { setOcupado(false); }
   };
   return (
     <div className="mx-auto min-h-screen max-w-lg bg-nsp-creme">
@@ -512,23 +518,23 @@ export default function Pedido() {
 
   // dados da conta preenchem o formulário do pedido
   const aplicarConta = (cli) => setF((x) => ({ ...x, nome: cli.nome || x.nome, telefone: cli.telefone ? mascaraTelefone(cli.telefone) : x.telefone, endereco: cli.endereco || x.endereco, bairroId: cli.bairroId ? String(cli.bairroId) : x.bairroId }));
-  const carregarConta = () => api.get('/api/publico/pizza/conta').then((r) => { setConta(r.cliente); setPedidosConta(r.pedidos); if (r.cliente) aplicarConta(r.cliente); }).catch(() => {});
+  const carregarConta = () => apiLoja.get('/api/publico/pizza/conta').then((r) => { setConta(r.cliente); setPedidosConta(r.pedidos); if (r.cliente) aplicarConta(r.cliente); }).catch(() => {});
   useEffect(() => { carregarConta(); }, []);
   const abrirConta = (origem) => { setVoltarPara(origem); setTela('conta'); };
-  const sairDaConta = async () => { try { await api.post('/api/publico/pizza/conta/sair', {}); } catch { /* segue */ } setConta(null); setPedidosConta([]); setTela('cardapio'); };
+  const sairDaConta = async () => { try { await apiLoja.post('/api/publico/pizza/conta/sair', {}); } catch { /* segue */ } setConta(null); setPedidosConta([]); setTela('cardapio'); };
 
   useEffect(() => { document.title = 'NSP Comercial de Alimentos — Peça online'; }, []);
   useEffect(() => {
     const codigo = new URLSearchParams(window.location.search).get('pedido');
     if (!codigo) return;
-    api.get(`/api/publico/pizza/pedido/${encodeURIComponent(codigo)}`).then((st) => {
+    apiLoja.get(`/api/publico/pizza/pedido/${encodeURIComponent(codigo)}`).then((st) => {
       const salvo = ler('nsp_pedido', null);
       const r = { ...(salvo?.codigo === st.codigo ? salvo : {}), codigo: st.codigo, total: st.total, pagamento: st.pagamento, tipo: st.tipo };
       guardar('nsp_pedido', r);
       setResposta(r);
-    }).catch(() => {}).finally(() => window.history.replaceState(null, '', '/pizza'));
+    }).catch(() => {}).finally(() => window.history.replaceState(null, '', CAMINHO));
   }, []);
-  useEffect(() => { api.get('/api/publico/pizza/cardapio').then(setC).catch((e) => setErroCarga(e.message)); }, []);
+  useEffect(() => { apiLoja.get('/api/publico/pizza/cardapio').then(setC).catch((e) => setErroCarga(e.message)); }, []);
   useEffect(() => { guardar('nsp_carrinho2', carrinho); }, [carrinho]);
   useEffect(() => {
     if (!c) return;
@@ -607,7 +613,7 @@ export default function Pedido() {
     if (problemas.length) { setErro(problemas[0]); return; }
     setEnviando(true); setErro('');
     try {
-      const r = await api.post('/api/publico/pizza/pedido', {
+      const r = await apiLoja.post('/api/publico/pizza/pedido', {
         nome: f.nome, telefone: f.telefone, tipo: f.tipo, endereco: f.endereco, bairroId: f.tipo === 'ENTREGA' ? Number(f.bairroId) : undefined,
         pagamento: f.pagamento, trocoPara: f.pagamento === 'DINHEIRO' && trocoNum > 0 ? trocoNum : undefined, observacao: f.observacao,
         itens: carrinho.map((i) => (i.tipo === 'pizza'
@@ -636,7 +642,7 @@ export default function Pedido() {
   if (resposta) return <Acompanhar resposta={resposta} tipo={resposta.tipo ?? 'ENTREGA'} aoNovo={() => { limpar('nsp_pedido'); setResposta(null); }} />;
 
   if (tokenSenha) {
-    return <Redefinir token={tokenSenha} aoConcluir={() => { setTokenSenha(''); window.history.replaceState(null, '', '/pizza'); abrirConta('cardapio'); }} />;
+    return <Redefinir token={tokenSenha} aoConcluir={() => { setTokenSenha(''); window.history.replaceState(null, '', CAMINHO); abrirConta('cardapio'); }} />;
   }
   if (tela === 'conta') {
     return <Conta c={c} conta={conta} pedidos={pedidosConta} aoVoltar={() => setTela(voltarPara)} aoSair={sairDaConta}

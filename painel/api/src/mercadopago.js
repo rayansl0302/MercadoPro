@@ -49,9 +49,9 @@ export async function consultarPagamento(config, id) {
 // ---- Checkout Pro: o cliente paga numa página do Mercado Pago e volta para a loja
 const publico = (u) => Boolean(u) && !/^https?:\/\/(localhost|127\.|0\.0\.0\.0|\[::1\])/i.test(u);
 
-export async function criarPreferencia(config, { codigo, itens, nomeLoja }) {
+export async function criarPreferencia(config, { codigo, itens, nomeLoja, caminho = '/pizza' }) {
   const base = (config.urlPublica ?? '').replace(/[/]+$/, '');
-  const volta = (r) => `${base}/pizza?pedido=${codigo}&mp=${r}`;
+  const volta = (r) => `${base}${caminho}?pedido=${codigo}&mp=${r}`;
   const d = await chamar(config, '/checkout/preferences', {
     method: 'POST',
     body: JSON.stringify({

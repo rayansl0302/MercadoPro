@@ -160,7 +160,7 @@ function App() {
 // /balanca é aberta (sem login): não passa pelo painel autenticado
 const ehBalanca = () => window.location.pathname.replace(/[/]+$/, '') === '/balanca';
 const ehValidade = () => window.location.pathname.replace(/[/]+$/, '') === '/validade';
-const ehPizza = () => window.location.pathname.replace(/[/]+$/, '') === '/pizza';
+const ehPizza = () => /^\/pizza(\/[a-z0-9-]+)?$/i.test(window.location.pathname.replace(/[/]+$/, ''));
 function BalancaAberta() {
   return (
     <div className="mx-auto max-w-xl p-4">

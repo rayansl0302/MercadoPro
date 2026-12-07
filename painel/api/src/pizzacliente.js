@@ -135,7 +135,7 @@ export async function solicitarRedefinicao(pool, config, loja, corpo) {
   await pool.query('DELETE FROM painel.pz_cliente_reset WHERE cliente_id = $1', [c.id]);
   await pool.query('INSERT INTO painel.pz_cliente_reset (id_hash, cliente_id, expira_em) VALUES ($1, $2, now() + make_interval(mins => $3))', [hashToken(token), c.id, RESET_MIN]);
   const nomeLoja = (await pool.query('SELECT nome FROM painel.pz_config WHERE loja_id = $1', [loja.id])).rows[0]?.nome ?? 'NSP';
-  const link = `${config.urlPublica.replace(/[/]+$/, '')}/pizza?redefinir=${token}`;
+  const link = `${config.urlPublica.replace(/[/]+$/, '')}${loja.slug ? `/pizza/${loja.slug}` : '/pizza'}?redefinir=${token}`;
   try {
     await enviarEmail(config, {
       para: c.email,

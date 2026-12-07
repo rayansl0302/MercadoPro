@@ -19,13 +19,22 @@ const novoCodigo = () => Array.from({ length: 6 }, () => ALFABETO[randomInt(ALFA
 
 // ------------------------------------------------------------------ cadastro (painel)
 
+export const slugDe = (texto) => String(texto ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+
 async function garantirConfig(pool, lojaId) {
   await pool.query('INSERT INTO painel.pz_config (loja_id) VALUES ($1) ON CONFLICT DO NOTHING', [lojaId]);
+  // toda loja ganha um endereço público (a partir do nome); se já existir outro igual, acrescenta o código da loja
+  const atual = await pool.query('SELECT c.slug, l.nome FROM painel.pz_config c JOIN painel.lojas l ON l.id = c.loja_id WHERE c.loja_id = $1', [lojaId]);
+  if (atual.rows[0] && !atual.rows[0].slug) {
+    const base = slugDe(atual.rows[0].nome) || 'loja';
+    const livre = await pool.query('SELECT 1 FROM painel.pz_config WHERE lower(slug) = $1', [base]);
+    await pool.query('UPDATE painel.pz_config SET slug = $2 WHERE loja_id = $1 AND slug IS NULL', [lojaId, livre.rowCount ? `${base.slice(0, 34)}-${lojaId}` : base]);
+  }
 }
 
 const mapConfig = (c) => ({
   aberta: c.aberta, nome: c.nome, aviso: c.aviso, retirada: c.retirada, entrega: c.entrega,
-  pagPix: c.pag_pix, pagDinheiro: c.pag_dinheiro, pagCartao: c.pag_cartao, pagMp: c.pag_mp, pedidoMinimo: Number(c.pedido_minimo), tempoEstimado: c.tempo_estimado, precoSabores: c.preco_sabores,
+  slug: c.slug, pagPix: c.pag_pix, pagDinheiro: c.pag_dinheiro, pagCartao: c.pag_cartao, pagMp: c.pag_mp, pedidoMinimo: Number(c.pedido_minimo), tempoEstimado: c.tempo_estimado, precoSabores: c.preco_sabores,
 });
 
 async function lerCardapio(pool, lojaId, { soAtivos }) {
@@ -84,10 +93,17 @@ export async function lerAdmin(pool, config, loja) {
 const esqConfig = z.object({
   aberta: z.boolean(), nome: z.string().trim().min(2).max(80), aviso: z.string().trim().max(300), retirada: z.boolean(), entrega: z.boolean(),
   pagPix: z.boolean(), pagDinheiro: z.boolean(), pagCartao: z.boolean(), pagMp: z.boolean().default(true), pedidoMinimo: reais, tempoEstimado: z.string().trim().max(60), precoSabores: z.enum(['MAIOR', 'MEDIA']).default('MAIOR'),
+  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Use só letras, números e hífen (ex.: pizzaria-do-joao).').min(3, 'Mínimo de 3 caracteres.').max(40).optional(),
 });
 export async function salvarConfig(pool, loja, corpo) {
   const c = esqConfig.parse(corpo);
   await garantirConfig(pool, loja.id);
+  if (c.slug) {
+    try { await pool.query('UPDATE painel.pz_config SET slug = $2 WHERE loja_id = $1', [loja.id, c.slug]); } catch (e) {
+      if (e.code === '23505') throw new ErroHttp(409, 'Esse endereço já está em uso por outra loja. Escolha outro.');
+      throw e;
+    }
+  }
   await pool.query(
     `UPDATE painel.pz_config SET aberta = $2, nome = $3, aviso = $4, retirada = $5, entrega = $6, pag_pix = $7, pag_dinheiro = $8, pag_cartao = $9,
        pedido_minimo = $10, tempo_estimado = $11, preco_sabores = $12, pag_mp = $13 WHERE loja_id = $1`,
@@ -364,7 +380,8 @@ export async function criarPedidoPublico(pool, config, loja, corpo, clienteId = 
 async function gerarLinkMp(pool, config, id, codigo, itens, taxaC, nomeLoja) {
   const linhas = itens.map((i) => ({ titulo: i.tamanho ? `${i.nome} (${i.tamanho})` : i.nome, qtd: i.qtd, preco: i.preco }));
   if (taxaC > 0) linhas.push({ titulo: 'Entrega', qtd: 1, preco: taxaC / 100 });
-  const { url } = await criarPreferencia(config, { codigo, itens: linhas, nomeLoja });
+  const caminho = (await pool.query('SELECT c.slug FROM painel.pz_pedidos p JOIN painel.pz_config c ON c.loja_id = p.loja_id WHERE p.id = $1', [id])).rows[0]?.slug;
+  const { url } = await criarPreferencia(config, { codigo, itens: linhas, nomeLoja, caminho: caminho ? `/pizza/${caminho}` : '/pizza' });
   await pool.query('UPDATE painel.pz_pedidos SET mp_checkout_url = $2 WHERE id = $1', [id, url]);
   return url;
 }
@@ -402,13 +419,17 @@ export async function refazerLinkMp(pool, config, loja, codigo) {
 }
 
 // Aviso do Mercado Pago: confere o pagamento direto na API e só então marca como pago
-export async function receberAvisoMp(pool, config, idPagamento) {
+export async function receberAvisoMp(pool, configs, idPagamento) {
   const id = String(idPagamento ?? '');
-  if (!/^\d{1,20}$/.test(id) || !pixDisponivel(config)) return { ok: true };
+  const usaveis = (Array.isArray(configs) ? configs : [configs]).filter((c) => pixDisponivel(c));
+  if (!/^\d{1,20}$/.test(id) || !usaveis.length) return { ok: true };
   // pagamento que o Mercado Pago não conhece (como o aviso de teste) ou falha passageira: responde 200 mesmo assim,
   // porque a tela do pedido também confere o pagamento por conta própria
   let pg;
-  try { pg = await consultarPagamento(config, id); } catch { return { ok: true }; }
+  for (const c of usaveis) {
+    try { pg = await consultarPagamento(c, id); break; } catch { /* tenta o outro token (teste/produção) */ }
+  }
+  if (!pg) return { ok: true };
   if (pg.status !== 'approved' || !pg.referencia) return { ok: true };
   await pool.query(
     `UPDATE painel.pz_pedidos SET pago = true, mp_payment_id = $2, mp_status = 'approved'

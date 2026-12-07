@@ -326,6 +326,9 @@ function Config({ d, recarregar, podeAgir }) {
       <div className="space-y-3">
         <label className="flex items-center gap-2 text-base font-medium"><input type="checkbox" disabled={!podeAgir} checked={c.aberta} onChange={(e) => setC({ ...c, aberta: e.target.checked })} />Loja aberta para receber pedidos</label>
         <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs text-slate-600 sm:col-span-2">Endereço da página dos clientes
+            <span className="mt-1 flex items-center overflow-hidden rounded border border-slate-300 text-sm"><span className="bg-slate-100 px-3 py-2 text-slate-500">{window.location.origin}/pizza/</span><input className="w-full px-3 py-2" disabled={!podeAgir} value={c.slug ?? ''} onChange={(e) => setC({ ...c, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })} placeholder="nome-da-sua-loja" /></span>
+            <span className="text-slate-500">Cada loja tem o seu endereço. Use letras, números e hífen. Se mudar, o link antigo deixa de funcionar.</span></label>
           <label className="block text-xs text-slate-600">Nome na página<input className={`${campo} w-full`} value={c.nome} onChange={(e) => setC({ ...c, nome: e.target.value })} /></label>
           <label className="block text-xs text-slate-600">Tempo estimado (ex.: 40 a 60 min)<input className={`${campo} w-full`} value={c.tempoEstimado} onChange={(e) => setC({ ...c, tempoEstimado: e.target.value })} /></label>
           <label className="block text-xs text-slate-600">Aviso no topo<input className={`${campo} w-full`} value={c.aviso} onChange={(e) => setC({ ...c, aviso: e.target.value })} /></label>
@@ -343,7 +346,7 @@ function Config({ d, recarregar, podeAgir }) {
         <p className="text-xs text-slate-500">As opções do Mercado Pago só aparecem para o cliente quando a chave do Mercado Pago está configurada no servidor.</p>
         <ModoMp mp={d.mp} podeAgir={podeAgir} recarregar={recarregar} />
         {podeAgir && <button type="button" className={botao} onClick={salvar}>Salvar</button>}
-        <p className="text-sm">Página dos clientes: <a className="text-marca-escuro underline" href="/pizza" target="_blank" rel="noreferrer">{window.location.origin}/pizza</a></p>
+        <p className="text-sm">Página dos clientes: <a className="text-marca-escuro underline" href={`/pizza/${d.config.slug}`} target="_blank" rel="noreferrer">{window.location.origin}/pizza/{d.config.slug}</a></p>
       </div>
     </Secao>
   );
@@ -365,7 +368,7 @@ function ModoMp({ mp, podeAgir, recarregar }) {
     <div className={`rounded-xl border-2 p-3 ${mp.modo === 'producao' ? 'border-emerald-500 bg-emerald-50' : 'border-amber-400 bg-amber-50'}`}>
       <p className="font-semibold">Mercado Pago: {mp.modo === 'producao' ? 'PRODUÇÃO (cobranças reais)' : 'MODO TESTE (ninguém é cobrado de verdade)'}</p>
       <div className="mt-2 flex flex-wrap gap-2">{botaoModo('teste', 'Teste', mp.teste)}{botaoModo('producao', 'Produção', mp.producao)}</div>
-      {(!mp.teste || !mp.producao) && <p className="mt-2 text-xs text-slate-600">Falta a chave de {!mp.teste ? 'teste' : 'produção'} no servidor para liberar essa opção.</p>}
+      {(!mp.teste || !mp.producao) && <p className="mt-2 text-xs text-slate-600">Falta a variável <b>{!mp.teste ? 'MP_ACCESS_TOKEN_TESTE' : 'MP_ACCESS_TOKEN_PROD'}</b> no servidor (arquivo .env) para liberar essa opção.</p>}
       <Erro t={erro} />
     </div>
   );

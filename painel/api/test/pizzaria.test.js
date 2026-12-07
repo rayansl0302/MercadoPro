@@ -260,6 +260,40 @@ describe('pizzaria online', () => {
     expect(d.itens.map((i) => i.nome)).toEqual(['Calabresa', 'Mussarela', 'Portuguesa']);
   });
 
+  it('cada loja tem o seu endereço público (/pizza/<loja>): cardápio e conta separados', async () => {
+    const c = await montarCardapio();
+    const adm = (await painelGet('/api/painel/pizzaria')).json();
+    expect(adm.config.slug).toBe('loja-de-teste');   // gerado a partir do nome da loja
+    const outra = await criarLoja(pool, 'Pizzaria do João');
+    await pool.query("INSERT INTO painel.pz_config (loja_id, slug, aberta, nome) VALUES ($1, 'pizzaria-do-joao', true, 'Pizzaria do João')", [outra.id]);
+
+    const nomeDe = async (loja) => (await app.inject({ method: 'GET', url: `/api/publico/pizza/cardapio${loja ? `?loja=${loja}` : ''}` })).json();
+    expect((await nomeDe('loja-de-teste')).itens).toHaveLength(4);
+    expect((await nomeDe('LOJA-DE-TESTE')).itens).toHaveLength(4);
+    expect((await nomeDe('pizzaria-do-joao')).itens).toHaveLength(0);
+    expect((await nomeDe()).itens).toHaveLength(4);   // sem endereço: loja padrão (endereço antigo /pizza)
+    expect((await app.inject({ method: 'GET', url: '/api/publico/pizza/cardapio?loja=nao-existe' })).statusCode).toBe(404);
+
+    // pedido na loja certa
+    const r = await app.inject({ method: 'POST', url: '/api/publico/pizza/pedido?loja=loja-de-teste', payload: pedidoBase(c) });
+    expect(r.statusCode).toBe(200);
+    expect((await app.inject({ method: 'GET', url: `/api/publico/pizza/pedido/${r.json().codigo}?loja=pizzaria-do-joao` })).statusCode).toBe(404);
+
+    // conta criada numa loja não vale na outra
+    const conta = { nome: 'Joana', email: 'j@exemplo.com', telefone: '71988887777', senha: 'Senha1234' };
+    const criada = await app.inject({ method: 'POST', url: '/api/publico/pizza/conta/criar?loja=loja-de-teste', payload: conta });
+    const ck = String(criada.headers['set-cookie']).split(';')[0];
+    expect((await app.inject({ method: 'GET', url: '/api/publico/pizza/conta?loja=loja-de-teste', headers: { cookie: ck } })).json().cliente).toMatchObject({ email: 'j@exemplo.com' });
+    expect((await app.inject({ method: 'GET', url: '/api/publico/pizza/conta?loja=pizzaria-do-joao', headers: { cookie: ck } })).json().cliente).toBeNull();
+
+    // o endereço não pode repetir e só aceita letras, números e hífen
+    const cfg = { ...adm.config };
+    expect((await painelPost('/api/painel/pizzaria/config', { ...cfg, slug: 'pizzaria-do-joao' })).statusCode).toBe(409);
+    expect((await painelPost('/api/painel/pizzaria/config', { ...cfg, slug: 'Nome Inválido!' })).statusCode).toBe(422);
+    expect((await painelPost('/api/painel/pizzaria/config', { ...cfg, slug: 'nsp-salvador' })).statusCode).toBe(200);
+    expect((await nomeDe('nsp-salvador')).itens).toHaveLength(4);
+  });
+
   describe('conta do cliente', () => {
     const conta = { nome: 'Joana Lima', email: 'Joana@Exemplo.com', telefone: '(71) 98888-7777', senha: 'Senha1234' };
     const pub = (method, url, payload, cookieCli) => app.inject({ method, url, payload, headers: cookieCli ? { cookie: cookieCli } : {} });
