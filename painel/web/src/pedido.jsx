@@ -118,9 +118,11 @@ function Acompanhar({ resposta, tipo, aoNovo }) {
     return () => clearInterval(t);
   }, [resposta.codigo]);
   const etapas = ETAPAS[tipo] ?? ETAPAS.ENTREGA;
-  const atual = Math.max(0, etapas.findIndex(([s]) => s === (st?.status ?? 'NOVO')));
+  const concluido = st?.status === 'ENTREGUE';
+  // pedido concluído: todas as etapas ficam com o visto
+  const atual = concluido ? etapas.length : Math.max(0, etapas.findIndex(([s]) => s === (st?.status ?? 'NOVO')));
   const cancelado = st?.status === 'CANCELADO';
-  const final = cancelado || st?.status === 'ENTREGUE';
+  const final = cancelado || concluido;
   useEffect(() => { if (final) limpar('nsp_pedido'); }, [final]);
   const pagoPix = resposta.pagamento === 'PIX' && st?.pago;
   const [erroPg, setErroPg] = useState('');
@@ -146,6 +148,13 @@ function Acompanhar({ resposta, tipo, aoNovo }) {
           <p className="mt-1 text-sm text-slate-500">Total {moeda(resposta.total)} · {tipo === 'ENTREGA' ? 'entrega' : 'retirada na loja'}</p>
         </div>
 
+        {concluido && (
+          <div className="rounded-2xl bg-emerald-50 p-5 text-center ring-1 ring-emerald-200">
+            <Icone nome="check" className="mx-auto h-9 w-9 rounded-full bg-emerald-500 p-1.5 text-white" />
+            <p className="mt-2 text-lg font-bold text-emerald-900">Pedido finalizado!</p>
+            <p className="mt-1 text-sm text-emerald-800">{tipo === 'ENTREGA' ? 'Seu pedido foi entregue.' : 'Seu pedido foi retirado.'} Obrigado por pedir na NSP. Bom apetite!</p>
+          </div>
+        )}
         {cancelado ? (
           <div className="rounded-2xl bg-red-50 p-4 text-center text-red-800">Este pedido foi cancelado. Se foi engano, faça um novo pedido ou fale com a loja.</div>
         ) : (
@@ -195,8 +204,8 @@ function Acompanhar({ resposta, tipo, aoNovo }) {
             Pagamento {resposta.pagamento === 'DINHEIRO' ? 'em dinheiro' : 'no cartão'} {tipo === 'ENTREGA' ? 'na entrega' : 'na retirada'}.
           </p>
         )}
-        <p className="text-center text-xs text-slate-500">Esta tela atualiza sozinha. Guarde o código.</p>
-        <button type="button" onClick={aoNovo} className="w-full rounded-xl border border-nsp py-3 font-semibold text-nsp">{final ? 'Fazer um novo pedido' : 'Voltar ao cardápio'}</button>
+        {!final && <p className="text-center text-xs text-slate-500">Esta tela atualiza sozinha. Guarde o código.</p>}
+        <button type="button" onClick={aoNovo} className={final ? 'w-full rounded-xl bg-nsp py-3.5 font-bold text-white active:scale-[0.99]' : 'w-full rounded-xl border border-nsp py-3 font-semibold text-nsp'}>{final ? 'Pedir novamente' : 'Voltar ao cardápio'}</button>
       </div>
     </div>
   );
