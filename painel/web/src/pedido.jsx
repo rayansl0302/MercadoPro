@@ -340,7 +340,7 @@ function Folha({ item, c, aoAdicionar, aoFechar }) {
 }
 
 // ------------------------------------------------------------------ página
-const FORMAS = { MP: ['Mercado Pago', 'Cartão, Pix ou saldo, em ambiente seguro', 'cartao'], PIX: ['Pix', 'Pague agora, confirmação na hora', 'pix'], DINHEIRO: ['Dinheiro', 'Pague quando receber', 'dinheiro'], CARTAO: ['Cartão', 'Débito ou crédito na máquina', 'cartao'] };
+const FORMAS = { MP: ['Pagamento online', 'Pague agora com cartão, Pix ou saldo, em ambiente seguro', 'cartao'], PIX: ['Pix', 'Pague agora, confirmação na hora', 'pix'], DINHEIRO: ['Dinheiro', 'Pague quando receber', 'dinheiro'], CARTAO: ['Cartão', 'Débito ou crédito na máquina', 'cartao'] };
 
 // ------------------------------------------------------------------ conta do cliente
 const STATUS_PEDIDO = { NOVO: 'Recebido', EM_PREPARO: 'Preparando', SAIU: 'A caminho / pronto', ENTREGUE: 'Concluído', CANCELADO: 'Cancelado' };

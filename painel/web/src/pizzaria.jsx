@@ -341,7 +341,7 @@ function Config({ d, recarregar, podeAgir }) {
         </div>
         <div className="grid gap-1 sm:grid-cols-2">
           {marca('entrega', 'Aceitar entrega')}{marca('retirada', 'Aceitar retirada na loja')}
-          {marca('pagMp', 'Mercado Pago (cartão, Pix e saldo)')}{marca('pagPix', 'Pix direto (QR na própria página)')}{marca('pagDinheiro', 'Dinheiro')}{marca('pagCartao', 'Cartão na entrega/retirada')}
+          {marca('pagMp', 'Pagamento online (cartão, Pix e saldo, via Mercado Pago)')}{marca('pagPix', 'Pix direto (QR na própria página)')}{marca('pagDinheiro', 'Dinheiro')}{marca('pagCartao', 'Cartão na entrega/retirada')}
         </div>
         <p className="text-xs text-slate-500">As opções do Mercado Pago só aparecem para o cliente quando a chave do Mercado Pago está configurada no servidor.</p>
         <ModoMp mp={d.mp} podeAgir={podeAgir} recarregar={recarregar} />
