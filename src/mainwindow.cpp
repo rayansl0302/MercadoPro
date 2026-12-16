@@ -689,6 +689,8 @@ void MainWindow::montarMenuInicial()
     m->adicionarBotao("banknote", "Contas a pagar", "Contas, vencimentos e baixas", [this]() { contasPagarClicked(); });
     m->adicionarBotao("plus", "Nova conta a pagar", "Lançar uma conta ou compra parcelada",
                       [this]() { contasPagarClicked(QStringLiteral("NOVA")); });
+    m->adicionarBotao("shopping-cart", "Compra avulsa / conta paga", "Registrar o que já foi pago na hora (inclusive em dinheiro do caixa)",
+                      [this]() { contasPagarClicked(QStringLiteral("AVULSA")); });
     if (gerente) {
     m->adicionarBotao("wallet", "Contas a receber", "Fiado e caderneta: o que os clientes devem",
                       [this]() { contasReceberClicked(); });
@@ -760,7 +762,8 @@ void MainWindow::aplicarPerfilNaInterface()
         if (t == QLatin1String("Financeiro") && a->menu()) {
             for (QAction *item : a->menu()->actions())
                 item->setVisible(gerente || item->text().startsWith(QLatin1String("Contas a pagar")) ||
-                                 item->text().startsWith(QLatin1String("Nova conta a pagar")));
+                                 item->text().startsWith(QLatin1String("Nova conta a pagar")) ||
+                                 item->text().startsWith(QLatin1String("Compra avulsa")));
         }
     }
 
@@ -818,11 +821,12 @@ void MainWindow::empresaMudou()
 
 void MainWindow::contasPagarClicked(const QString &statusInicial)
 {
-    const bool nova = statusInicial == QLatin1String("NOVA");
+    const bool avulsa = statusInicial == QLatin1String("AVULSA");   // compra avulsa: já abre como paga
+    const bool nova = avulsa || statusInicial == QLatin1String("NOVA");
     ContasPagarJanela janela([this](const QString &acao) { return exigirGerente(acao); },
                              nova ? QString() : statusInicial, this);
     if (nova)
-        QTimer::singleShot(0, &janela, [&janela]() { janela.novaConta(); });
+        QTimer::singleShot(0, &janela, [&janela, avulsa]() { janela.novaConta(avulsa); });
     janela.exec();
     atualizarAlertaContas();
 }
@@ -1141,6 +1145,7 @@ void MainWindow::montarMenuCaixa()
     QMenu *menuFinanceiro = new QMenu("Financeiro", this);
     menuFinanceiro->addAction("Contas a pagar...", this, [this]() { contasPagarClicked(); });
     menuFinanceiro->addAction("Nova conta a pagar...", this, [this]() { contasPagarClicked(QStringLiteral("NOVA")); });
+    menuFinanceiro->addAction("Compra avulsa / conta paga...", this, [this]() { contasPagarClicked(QStringLiteral("AVULSA")); });
     menuFinanceiro->addSeparator();
     menuFinanceiro->addAction("Contas a receber (fiado)...", this, [this]() { contasReceberClicked(); });
     menuFinanceiro->addSeparator();

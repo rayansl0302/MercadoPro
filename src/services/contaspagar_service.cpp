@@ -1,5 +1,6 @@
 #include "contaspagar_service.h"
 #include "sessao_service.h"
+#include "caixa_service.h"
 #include "../infra/empresaativa.h"
 #include <QDateTime>
 #include <QLocale>
@@ -115,6 +116,79 @@ ContasPagar_service::Resultado ContasPagar_service::lancar(const ContaPagarDTO &
                 .arg(origem).arg(ids.value(0)).arg(base.descricao.trimmed(), dinheiro(base.valor)).arg(parcelas));
     return {true, parcelas > 1 ? QString("%1 parcelas lançadas.").arg(parcelas) : QStringLiteral("Conta lançada."),
             ids.value(0), parcelas};
+}
+
+ContasPagar_service::Resultado ContasPagar_service::lancarJaPaga(const ContaPagarDTO &base, const QString &forma,
+                                                                 const QDateTime &quando,
+                                                                 OrigemDinheiro origemDinheiro, const QString &origem)
+{
+    if (base.descricao.trimmed().size() < 2)
+        return {false, "Informe a descrição da conta."};
+    if (base.valor <= 0)
+        return {false, "Informe um valor maior que zero."};
+    if (forma.trimmed().isEmpty())
+        return {false, "Informe a forma de pagamento."};
+    const double valor = arredondar2(base.valor);
+    if (valor > kLimiteSemGerente && !autorizado())
+        return {false, QStringLiteral("Conta paga acima de %1 precisa de gerente.").arg(dinheiro(kLimiteSemGerente))};
+    const QDateTime em = quando.isValid() ? quando : QDateTime::currentDateTime();
+    if (em.date() > QDate::currentDate())
+        return {false, "A data do pagamento não pode ser no futuro."};
+
+    const bool emDinheiro = forma.trimmed() == QLatin1String("Dinheiro");
+    const bool tirarDoCaixa = emDinheiro && origemDinheiro == OrigemDinheiro::Caixa;
+    Caixa_service caixa;
+    if (tirarDoCaixa && !caixa.caixaAtual().aberto())
+        return {false, "Você não tem caixa aberto. Abra o caixa ou escolha outra origem do dinheiro."};
+
+    ContaPagarDTO c = base;
+    c.id = 0;
+    c.idEmpresa = base.idEmpresa > 0 ? base.idEmpresa : EmpresaAtiva::id();
+    c.descricao = base.descricao.trimmed();
+    c.fornecedor = base.fornecedor.trimmed();
+    c.categoria = base.categoria.trimmed();
+    c.documento = base.documento.trimmed();
+    // a origem do dinheiro fica anotada na própria conta (aparece na lista e serve ao relatório)
+    QString textoOrigem;
+    if (emDinheiro) {
+        switch (origemDinheiro) {
+        case OrigemDinheiro::Caixa: textoOrigem = QStringLiteral("Dinheiro do caixa"); break;
+        case OrigemDinheiro::Cofre: textoOrigem = QStringLiteral("Dinheiro do cofre/loja"); break;
+        case OrigemDinheiro::Bolso: textoOrigem = QStringLiteral("Dinheiro do bolso do dono"); break;
+        }
+        c.observacao = (base.observacao.trimmed().isEmpty() ? QString() : base.observacao.trimmed() + QStringLiteral(" | "))
+                       + QStringLiteral("Origem: ") + textoOrigem;
+    }
+    c.valor = valor;
+    c.status = kContaPaga;
+    c.valorPago = valor;
+    c.formaPagamento = forma.trimmed();
+    c.pagoEm = em.toString("yyyy-MM-dd HH:mm:ss");
+    c.vencimento = em.date().toString(Qt::ISODate);
+    c.parcela = 1;
+    c.totalParcelas = 1;
+    c.grupo.clear();
+    c.idOperadorSessao = Sessao_service::instancia()->ativa() ? Sessao_service::instancia()->idOperador() : -1;
+
+    QString erro;
+    QList<qlonglong> ids;
+    if (!repo.inserirVarias({c}, &ids, &erro))
+        return {false, "Não foi possível lançar a conta: " + erro};
+    const qlonglong id = ids.value(0);
+
+    QString aviso;
+    if (tirarDoCaixa) {
+        const auto s = caixa.registrarSangria(valor, QStringLiteral("Pagamento de conta #%1: %2").arg(id).arg(c.descricao));
+        if (!s.ok)
+            aviso = " Atenção: a sangria não foi registrada (" + s.msg + ") — registre-a em Caixa > Sangria.";
+    }
+    Sessao_service::instancia()->registrarAcao(
+        QStringLiteral("CONTA_PAGAR_LANCADA_PAGA"),
+        QStringLiteral("%1Conta #%2 (%3, %4) lançada já paga em %5%6")
+            .arg(origem.isEmpty() ? QString() : QStringLiteral("[%1] ").arg(origem))
+            .arg(id).arg(c.descricao, dinheiro(valor), c.formaPagamento,
+                 textoOrigem.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(textoOrigem.toLower())));
+    return {true, QStringLiteral("Conta lançada como paga.") + aviso, id, 1};
 }
 
 ContasPagar_service::Resultado ContasPagar_service::alterar(const ContaPagarDTO &conta)

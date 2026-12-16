@@ -21,6 +21,8 @@ public:
     };
 
     enum class Periodicidade { Mensal, Quinzenal, Semanal };
+    // De onde saiu o dinheiro de um pagamento em Dinheiro. Só "Caixa" mexe no caixa (vira sangria).
+    enum class OrigemDinheiro { Caixa, Cofre, Bolso };
 
     explicit ContasPagar_service(QObject *parent = nullptr);
 
@@ -36,6 +38,16 @@ public:
     // origem (opcional): quem pediu quando não foi um operador logado, ex.: "Painel: Maria". Vai para o log de acesso.
     Resultado lancar(const ContaPagarDTO &base, int parcelas = 1,
                      Periodicidade periodicidade = Periodicidade::Mensal, const QString &origem = QString());
+
+    // Acima disto, lançar conta já paga exige gerente (a tela pede o PIN antes; o serviço confere de novo).
+    static constexpr double kLimiteSemGerente = 500.0;
+
+    // Compra avulsa / nota paga na hora: grava a conta já PAGA (uma parcela, vencimento = dia do pagamento).
+    // origemDinheiro (só vale para forma Dinheiro): Caixa = tirado do caixa aberto de quem está logado, vira
+    // uma sangria para o fechamento bater (sem caixa aberto, não deixa); Cofre e Bolso só lançam a conta paga,
+    // com a origem anotada na observação.
+    Resultado lancarJaPaga(const ContaPagarDTO &base, const QString &forma, const QDateTime &quando,
+                           OrigemDinheiro origemDinheiro, const QString &origem = QString());
 
     Resultado alterar(const ContaPagarDTO &conta);
     Resultado baixar(qlonglong id, double valorPago, const QString &forma, const QDateTime &quando = QDateTime(),

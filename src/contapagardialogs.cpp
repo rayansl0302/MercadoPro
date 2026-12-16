@@ -102,6 +102,7 @@ NovaContaDialog::NovaContaDialog(const ContaPagarDTO &conta, QWidget *parent)
     lblEmpresa->setVisible(!edicao);
 
     auto *form = new QFormLayout;
+    formulario = form;
     form->addRow("Descrição *", edDescricao);
     form->addRow("Fornecedor", edFornecedor);
     form->addRow("Categoria", cbCategoria);
@@ -118,6 +119,30 @@ NovaContaDialog::NovaContaDialog(const ContaPagarDTO &conta, QWidget *parent)
     form->addRow("Intervalo", cbPeriodicidade);
     form->addRow("Observação", edObservacao);
 
+    if (!edicao) {
+        // compra avulsa / nota que já foi paga (ex.: em espécie): a conta nasce paga, sem passar pela baixa
+        chJaPaga = new QCheckBox("Já foi paga (compra avulsa ou nota paga na hora)");
+        cbFormaPaga = new QComboBox;
+        cbFormaPaga->addItems(ContasPagar_service::formasDePagamento());
+        dtPagamento = campoData(QDate::currentDate());
+        dtPagamento->setMaximumDate(QDate::currentDate());
+        cbOrigem = new QComboBox;
+        cbOrigem->addItem("Caixa (registra uma sangria no caixa aberto)", int(ContasPagar_service::OrigemDinheiro::Caixa));
+        cbOrigem->addItem("Cofre / dinheiro da loja", int(ContasPagar_service::OrigemDinheiro::Cofre));
+        cbOrigem->addItem("Do bolso do dono", int(ContasPagar_service::OrigemDinheiro::Bolso));
+        lblLimite = new QLabel(QStringLiteral("Acima de %1 é preciso o PIN do gerente.")
+                                   .arg(dinheiro(ContasPagar_service::kLimiteSemGerente)));
+        lblLimite->setStyleSheet("color: #5B6B7F;");
+        form->addRow(chJaPaga);
+        form->addRow("Forma de pagamento", cbFormaPaga);
+        form->addRow("Data do pagamento", dtPagamento);
+        form->addRow("De onde saiu o dinheiro", cbOrigem);
+        form->addRow(lblLimite);
+        connect(chJaPaga, &QCheckBox::toggled, this, &NovaContaDialog::atualizarModoPago);
+        connect(cbFormaPaga, &QComboBox::currentTextChanged, this, &NovaContaDialog::atualizarModoPago);
+        atualizarModoPago();
+    }
+
     lblPrevia = new QLabel;
     lblPrevia->setWordWrap(true);
     lblPrevia->setStyleSheet("background: #EAF6EC; color: #107A2E; border-radius: 8px; padding: 8px 10px;");
@@ -127,6 +152,11 @@ NovaContaDialog::NovaContaDialog(const ContaPagarDTO &conta, QWidget *parent)
 
     auto *botoes = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     botoes->button(QDialogButtonBox::Ok)->setText(edicao ? "Salvar" : "Lançar");
+    // o rótulo do botão acompanha a caixa "Já foi paga"
+    if (!edicao)
+        connect(chJaPaga, &QCheckBox::toggled, this, [botoes](bool paga) {
+            botoes->button(QDialogButtonBox::Ok)->setText(paga ? "Lançar como paga" : "Lançar");
+        });
     botoes->button(QDialogButtonBox::Cancel)->setText("Cancelar");
     connect(botoes, &QDialogButtonBox::accepted, this, &NovaContaDialog::confirmar);
     connect(botoes, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -146,6 +176,54 @@ NovaContaDialog::NovaContaDialog(const ContaPagarDTO &conta, QWidget *parent)
     connect(chValorPorParcela, &QCheckBox::toggled, this, &NovaContaDialog::atualizarPrevia);
     atualizarPrevia();
     edDescricao->setFocus();
+}
+
+void NovaContaDialog::marcarJaPaga(bool marcada)
+{
+    if (chJaPaga)
+        chJaPaga->setChecked(marcada);
+}
+
+bool NovaContaDialog::jaPaga() const { return chJaPaga && chJaPaga->isChecked(); }
+QString NovaContaDialog::formaPaga() const { return cbFormaPaga ? cbFormaPaga->currentText() : QString(); }
+
+ContasPagar_service::OrigemDinheiro NovaContaDialog::origemDinheiro() const
+{
+    return cbOrigem ? ContasPagar_service::OrigemDinheiro(cbOrigem->currentData().toInt())
+                    : ContasPagar_service::OrigemDinheiro::Caixa;
+}
+
+QDateTime NovaContaDialog::quandoPagou() const
+{
+    // a data escolhida com a hora atual (o pagamento de hoje fica com a hora real)
+    return dtPagamento ? QDateTime(dtPagamento->date(), QTime::currentTime()) : QDateTime();
+}
+
+void NovaContaDialog::atualizarModoPago()
+{
+    const bool paga = jaPaga();
+    cbFormaPaga->setEnabled(paga);
+    dtPagamento->setEnabled(paga);
+    lblLimite->setVisible(paga);
+    // a origem do dinheiro só faz sentido para pagamento em Dinheiro (Pix, cartão etc. não mexem no caixa)
+    const bool dinheiro = paga && cbFormaPaga->currentText() == QLatin1String("Dinheiro");
+    cbOrigem->setVisible(dinheiro);
+    if (auto *rotuloOrigem = formulario->labelForField(cbOrigem))
+        rotuloOrigem->setVisible(dinheiro);
+    // o resumo do que foi pago vira o motivo da sangria e aparece na lista: o texto do campo ajuda a preencher
+    if (auto *rotulo = qobject_cast<QLabel *>(formulario->labelForField(edDescricao)))
+        rotulo->setText(paga ? "O que foi pago * (resumo)" : "Descrição *");
+    edDescricao->setPlaceholderText(paga ? "Ex.: Nota de farinha e fermento, Compra de gás, Conserto da balança"
+                                         : "Ex.: Compra de mercadoria, Aluguel de outubro");
+    // conta já paga: uma parcela só, valor total e o vencimento é o dia do pagamento
+    dtVencimento->setEnabled(!paga);
+    spParcelas->setEnabled(!paga);
+    cbPeriodicidade->setEnabled(!paga);
+    chValorPorParcela->setEnabled(!paga);
+    if (paga) {
+        spParcelas->setValue(1);
+        chValorPorParcela->setChecked(false);
+    }
 }
 
 int NovaContaDialog::parcelas() const { return spParcelas->value(); }

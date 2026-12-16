@@ -60,9 +60,14 @@ bool ContasPagar_repository::inserirVarias(const QList<ContaPagarDTO> &contas, Q
     for (const ContaPagarDTO &c : contas) {
         QSqlQuery q(db);
         q.prepare("INSERT INTO contas_pagar (id_empresa, descricao, fornecedor, categoria, documento, valor, "
-                  "vencimento, status, parcela, total_parcelas, grupo, observacao, id_operador_sessao, criado_em) "
-                  "VALUES (:emp, :desc, :forn, :cat, :doc, :valor, :venc, :status, :parc, :total, :grupo, :obs, "
-                  ":opsessao, :criado)");
+                  "vencimento, status, valor_pago, forma_pagamento, pago_em, parcela, total_parcelas, grupo, "
+                  "observacao, id_operador_sessao, criado_em) "
+                  "VALUES (:emp, :desc, :forn, :cat, :doc, :valor, :venc, :status, :vpago, :forma, :pagoem, :parc, "
+                  ":total, :grupo, :obs, :opsessao, :criado)");
+        const bool paga = c.status == QLatin1String(kContaPaga);   // conta lançada já paga (compra avulsa)
+        q.bindValue(":vpago", paga ? QVariant(c.valorPago) : QVariant(QMetaType(QMetaType::Double)));
+        q.bindValue(":forma", paga ? QVariant(c.formaPagamento) : nulo());
+        q.bindValue(":pagoem", paga ? QVariant(c.pagoEm) : nulo());
         q.bindValue(":emp", c.idEmpresa);
         q.bindValue(":desc", c.descricao);
         q.bindValue(":forn", c.fornecedor);

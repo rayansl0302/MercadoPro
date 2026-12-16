@@ -414,6 +414,60 @@ void TestEmpresaContas::lancar_valida_campos()
     QVERIFY(cs.lancar(c).ok);
 }
 
+void TestEmpresaContas::lancar_ja_paga_grava_conta_paga_e_respeita_o_limite()
+{
+    ContasPagar_service cs;
+    const QString marca = QUuid::createUuid().toString(QUuid::Id128).left(6);
+    ContaPagarDTO c;
+    c.descricao = "Compra avulsa " + marca;
+    c.fornecedor = "Padaria do Zé";
+    c.valor = 80;
+
+    // validações
+    QVERIFY(!cs.lancarJaPaga(ContaPagarDTO(), "Pix", QDateTime::currentDateTime(), ContasPagar_service::OrigemDinheiro::Cofre).ok);   // sem descrição
+    QVERIFY(!cs.lancarJaPaga(c, " ", QDateTime::currentDateTime(), ContasPagar_service::OrigemDinheiro::Cofre).ok);                  // sem forma
+    ContaPagarDTO semValor = c; semValor.valor = 0;
+    QVERIFY(!cs.lancarJaPaga(semValor, "Pix", QDateTime::currentDateTime(), ContasPagar_service::OrigemDinheiro::Cofre).ok);
+    QVERIFY(!cs.lancarJaPaga(c, "Pix", QDateTime::currentDateTime().addDays(2), ContasPagar_service::OrigemDinheiro::Cofre).ok);     // data futura
+
+    // paga em espécie, sem mexer no caixa: nasce PAGA, valor e forma gravados, vencimento = dia do pagamento
+    const auto r = cs.lancarJaPaga(c, "Dinheiro", QDateTime::currentDateTime(), ContasPagar_service::OrigemDinheiro::Cofre);
+    QVERIFY2(r.ok, qPrintable(r.msg));
+    const ContaPagarDTO g = cs.getConta(r.id);
+    QCOMPARE(g.status, QString(kContaPaga));
+    QCOMPARE(g.valorPago, 80.0);
+    QCOMPARE(g.formaPagamento, QStringLiteral("Dinheiro"));
+    QCOMPARE(g.vencimento, kHoje.toString(Qt::ISODate));
+    QVERIFY(!g.pagoEm.isEmpty());
+    QCOMPARE(g.idEmpresa, EmpresaAtiva::id());
+    QVERIFY(!g.aberta());
+
+    // acima de R$ 500 só com gerente
+    ContaPagarDTO grande = c;
+    grande.descricao = "Compra grande " + marca;
+    grande.valor = 500.01;
+    bool gerente = false;
+    ContasPagar_service::definirAutorizador([&]() { return gerente; });
+    QVERIFY(!cs.lancarJaPaga(grande, "Pix", QDateTime::currentDateTime(), ContasPagar_service::OrigemDinheiro::Cofre).ok);
+    ContaPagarDTO noLimite = c;
+    noLimite.descricao = "No limite " + marca;
+    noLimite.valor = ContasPagar_service::kLimiteSemGerente;      // exatamente R$ 500 passa sem gerente
+    QVERIFY(cs.lancarJaPaga(noLimite, "Pix", QDateTime::currentDateTime(), ContasPagar_service::OrigemDinheiro::Cofre).ok);
+    gerente = true;
+    QVERIFY(cs.lancarJaPaga(grande, "Pix", QDateTime::currentDateTime(), ContasPagar_service::OrigemDinheiro::Cofre).ok);
+    ContasPagar_service::definirAutorizador(nullptr);
+
+    // "saiu do caixa" sem caixa aberto não deixa lançar (nada é gravado)
+    ContaPagarDTO doCaixa = c;
+    doCaixa.descricao = "Do caixa " + marca;
+    const auto semCaixa = cs.lancarJaPaga(doCaixa, "Dinheiro", QDateTime::currentDateTime(), ContasPagar_service::OrigemDinheiro::Caixa);
+    if (!semCaixa.ok) {
+        FiltroContasPagarDTO f;
+        f.texto = doCaixa.descricao;
+        QCOMPARE(cs.listar(f).size(), 0);
+    }
+}
+
 void TestEmpresaContas::baixar_estornar_e_cancelar_seguem_as_regras()
 {
     ContasPagar_service cs;

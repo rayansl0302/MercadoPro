@@ -24,7 +24,7 @@ public:
     explicit ContasPagarJanela(std::function<bool(const QString &)> exigirGerente,
                                const QString &statusInicial = QString(), QWidget *parent = nullptr);
 
-    void novaConta();
+    void novaConta(bool jaPaga = false);   // jaPaga: abre com "Já foi paga" marcada (compra avulsa)
 
 private:
     std::function<bool(const QString &)> exigirGerente;

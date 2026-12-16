@@ -23,6 +23,7 @@ private slots:
     void dividir_valor_soma_exata();
     void lancar_parcelado_gera_vencimentos_mensais_sem_deriva();
     void lancar_valida_campos();
+    void lancar_ja_paga_grava_conta_paga_e_respeita_o_limite();
     void baixar_estornar_e_cancelar_seguem_as_regras();
     void listagem_e_resumo_por_empresa_e_vencimento();
 };

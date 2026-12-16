@@ -9,6 +9,7 @@ class QCheckBox;
 class QComboBox;
 class QDateEdit;
 class QDoubleSpinBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -27,8 +28,22 @@ public:
     int parcelas() const;
     ContasPagar_service::Periodicidade periodicidade() const;
 
+    // compra avulsa / nota paga na hora (só no lançamento): a conta nasce já paga
+    void marcarJaPaga(bool marcada);
+    bool jaPaga() const;
+    QString formaPaga() const;
+    QDateTime quandoPagou() const;
+    ContasPagar_service::OrigemDinheiro origemDinheiro() const;   // só vale para forma Dinheiro
+
 private:
     qlonglong idConta = 0;
+    QCheckBox *chJaPaga = nullptr;
+    QComboBox *cbFormaPaga = nullptr;
+    QDateEdit *dtPagamento = nullptr;
+    QComboBox *cbOrigem = nullptr;
+    QLabel *lblLimite = nullptr;
+    QFormLayout *formulario = nullptr;
+    void atualizarModoPago();
     QLineEdit *edDescricao;
     QLineEdit *edFornecedor;
     QComboBox *cbCategoria;

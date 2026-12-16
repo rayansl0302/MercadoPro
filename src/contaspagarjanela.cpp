@@ -195,7 +195,7 @@ void ContasPagarJanela::montar()
     btnCancelar = botaoSecundario("Cancelar conta", "ban", "#B91C1C");
     auto *btnFechar = botaoSecundario("Fechar", "x", "#142D45");
 
-    connect(btnNova, &QPushButton::clicked, this, &ContasPagarJanela::novaConta);
+    connect(btnNova, &QPushButton::clicked, this, [this]() { novaConta(); });
     connect(btnBaixar, &QPushButton::clicked, this, &ContasPagarJanela::baixar);
     connect(btnEditar, &QPushButton::clicked, this, &ContasPagarJanela::editar);
     connect(btnEstornar, &QPushButton::clicked, this, &ContasPagarJanela::estornar);
@@ -342,10 +342,26 @@ void ContasPagarJanela::atualizarBotoes()
     btnEstornar->setEnabled(c.id > 0 && c.status == kContaPaga);
 }
 
-void ContasPagarJanela::novaConta()
+void ContasPagarJanela::novaConta(bool jaPaga)
 {
     NovaContaDialog dlg(ContaPagarDTO(), this);
+    dlg.marcarJaPaga(jaPaga);
     while (dlg.exec() == QDialog::Accepted) {
+        if (dlg.jaPaga()) {
+            // conta já paga acima do limite: só com gerente (o serviço confere de novo)
+            if (dlg.conta().valor > ContasPagar_service::kLimiteSemGerente && exigirGerente
+                && !exigirGerente(QStringLiteral("Lançar conta paga acima de R$ 500,00")))
+                continue;
+            const auto r = servico.lancarJaPaga(dlg.conta(), dlg.formaPaga(), dlg.quandoPagou(), dlg.origemDinheiro());
+            if (r.ok) {
+                if (r.msg.contains("Atenção"))
+                    QMessageBox::warning(this, "Nova conta", r.msg);
+                recarregar();
+                return;
+            }
+            QMessageBox::warning(this, "Nova conta", r.msg);
+            continue;
+        }
         const auto r = servico.lancar(dlg.conta(), dlg.parcelas(), dlg.periodicidade());
         if (r.ok) {
             recarregar();
