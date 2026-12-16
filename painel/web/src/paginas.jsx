@@ -25,7 +25,7 @@ export function VisaoGeral({ empresa, ir }) {
             <Cartao titulo={d.diferencaCaixaMes > 0.004 ? 'Sobra de caixa (mês)' : d.diferencaCaixaMes < -0.004 ? 'Falta de caixa (mês)' : 'Diferença de caixa (mês)'}
               valor={`${d.diferencaCaixaMes > 0.004 ? '+' : ''}${moeda(d.diferencaCaixaMes)}`}
               detalhe={`${d.diferencaCaixaMes > 0.004 ? 'sobrou dinheiro no caixa' : d.diferencaCaixaMes < -0.004 ? 'faltou dinheiro no caixa' : 'caixa batendo'} · ${d.diferencaCaixaMesCaixas} caixas fechados`}
-              tom={d.diferencaCaixaMes < -0.004 ? 'ruim' : d.diferencaCaixaMes > 0.004 ? 'alerta' : 'normal'} onClick={() => ir('vendas')} />
+              tom={d.diferencaCaixaMes < -0.004 ? 'ruim' : d.diferencaCaixaMes > 0.004 ? 'bom' : 'normal'} onClick={() => ir('vendas')} />
           </div>
           <Secao titulo="Lucro líquido do mês · como foi calculado">
             <Tabela linhas={[
