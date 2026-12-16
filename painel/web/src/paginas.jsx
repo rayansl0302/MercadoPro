@@ -22,7 +22,10 @@ export function VisaoGeral({ empresa, ir }) {
             <Cartao titulo="Contas vencidas" valor={moeda(d.aPagar.vencidas.valor)} detalhe={`${d.aPagar.vencidas.qtd} contas`} tom={d.aPagar.vencidas.qtd ? 'ruim' : 'normal'} onClick={() => ir('pagar')} />
             <Cartao titulo="Vencem hoje" valor={moeda(d.aPagar.hoje.valor)} detalhe={`${d.aPagar.hoje.qtd} contas`} tom={d.aPagar.hoje.qtd ? 'alerta' : 'normal'} onClick={() => ir('pagar')} />
             <Cartao titulo="Próximos 7 dias" valor={moeda(d.aPagar.proximos7Dias.valor)} detalhe={`${d.aPagar.proximos7Dias.qtd} contas`} onClick={() => ir('pagar')} />
-            <Cartao titulo="Diferença de caixa (mês)" valor={moeda(d.diferencaCaixaMes)} detalhe={`${d.diferencaCaixaMesCaixas} caixas fechados no mês`} tom={Math.abs(d.diferencaCaixaMes) > 0.004 ? 'alerta' : 'normal'} onClick={() => ir('vendas')} />
+            <Cartao titulo={d.diferencaCaixaMes > 0.004 ? 'Sobra de caixa (mês)' : d.diferencaCaixaMes < -0.004 ? 'Falta de caixa (mês)' : 'Diferença de caixa (mês)'}
+              valor={`${d.diferencaCaixaMes > 0.004 ? '+' : ''}${moeda(d.diferencaCaixaMes)}`}
+              detalhe={`${d.diferencaCaixaMes > 0.004 ? 'sobrou dinheiro no caixa' : d.diferencaCaixaMes < -0.004 ? 'faltou dinheiro no caixa' : 'caixa batendo'} · ${d.diferencaCaixaMesCaixas} caixas fechados`}
+              tom={d.diferencaCaixaMes < -0.004 ? 'ruim' : d.diferencaCaixaMes > 0.004 ? 'alerta' : 'normal'} onClick={() => ir('vendas')} />
           </div>
           <Secao titulo="Lucro líquido do mês · como foi calculado">
             <Tabela linhas={[
@@ -35,7 +38,7 @@ export function VisaoGeral({ empresa, ir }) {
               { n: '− Sangrias do mês (retiradas do caixa)', v: -d.lucroMes.sangrias },
               { n: `− Transporte público (${moeda(d.lucroMes.despesaDiaria)} por dia × ${d.lucroMes.despesaDiariaDias} dias)`, v: -d.lucroMes.despesaDiariaTotal },
               { n: `− Diária de domingo (${moeda(d.lucroMes.diariaDomingo)} × ${d.lucroMes.domingos} domingos)`, v: -d.lucroMes.diariaDomingoTotal },
-              { n: '± Diferença de caixa', v: d.lucroMes.diferencaCaixa },
+              { n: d.lucroMes.diferencaCaixa < -0.004 ? '− Falta de caixa (faltou dinheiro)' : d.lucroMes.diferencaCaixa > 0.004 ? '+ Sobra de caixa (sobrou dinheiro)' : '± Diferença de caixa', v: d.lucroMes.diferencaCaixa },
               { n: '= Lucro líquido', v: d.lucroMes.lucroLiquido, forte: true },
             ]} colunas={[
               { titulo: 'Item', render: (l) => (l.forte ? <b>{l.n}</b> : l.n) },
