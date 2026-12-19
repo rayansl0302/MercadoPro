@@ -1300,6 +1300,7 @@ void MainWindow::aplicarSessao()
     aplicarPerfilNaInterface();
     atualizarIndicadorSessao();
     QTimer::singleShot(500, this, &MainWindow::verificarCaixaVencido);
+    QTimer::singleShot(1500, this, &MainWindow::avisarVencimentosProximos);
     Sessao_service::instancia()->iniciarTimeout(configDTO.caixaTimeoutAtivo, configDTO.caixaTimeoutMinutos);
 }
 
@@ -1864,6 +1865,65 @@ void MainWindow::historicoSaidasUsoProprio()
 {
     HistoricoSaidasDialog dlg(this);
     dlg.exec();
+}
+
+void MainWindow::avisarVencimentosProximos()
+{
+    Sessao_service *sessao = Sessao_service::instancia();
+    if (!sessao->ativa())
+        return;
+    // uma vez por login (aplicarSessao também roda ao mudar a configuração, sem novo login)
+    const QString chave = sessao->sessao().entradaEm;
+    if (chave.isEmpty() || chave == ultimoAvisoValidade_)
+        return;
+    ultimoAvisoValidade_ = chave;
+
+    Lote_service lotes;
+    const QList<VencimentoDTO> lista = lotes.vencimentos(Lote_service::kDiasAviso);
+    if (lista.isEmpty())
+        return;
+
+    QLocale ptBR(QLocale::Portuguese, QLocale::Brazil);
+    QStringList linhas;
+    double custo = 0;
+    int vencidos = 0;
+    for (const VencimentoDTO &v : lista) {
+        custo += v.valorCusto();
+        const int dias = v.lote.dias();
+        if (dias < 0)
+            ++vencidos;
+        if (linhas.size() >= 12)
+            continue;
+        const QString quando = dias < 0 ? QStringLiteral("VENCIDO há %1 dia(s)").arg(-dias)
+                             : dias == 0 ? QStringLiteral("vence HOJE")
+                                         : QStringLiteral("vence em %1 dia(s)").arg(dias);
+        linhas << QStringLiteral("• %1 — %2 (%3), resta %4")
+                      .arg(v.descricaoProduto, quando, v.lote.dataValidade().toString("dd/MM"),
+                           ptBR.toString(v.lote.restante, 'g', 10));
+    }
+    if (lista.size() > linhas.size())
+        linhas << QStringLiteral("… e mais %1 lote(s)").arg(lista.size() - linhas.size());
+
+    QMessageBox caixa(QMessageBox::Warning, QStringLiteral("Validade: hora de fazer promoção"),
+                      QStringLiteral("%1 lote(s) vencem em até %2 dias%3. Dá tempo de fazer promoção:\n\n%4\n\n"
+                                     "Custo parado: %5")
+                          .arg(lista.size()).arg(Lote_service::kDiasAviso)
+                          .arg(vencidos > 0 ? QStringLiteral(" (%1 já vencido(s))").arg(vencidos) : QString(),
+                               linhas.join("\n"), ptBR.toCurrencyString(custo, "R$ ")),
+                      QMessageBox::NoButton, this);
+    QPushButton *btnVer = caixa.addButton(QStringLiteral("Ver vencimentos"), QMessageBox::AcceptRole);
+    QPushButton *btnPromo = nullptr;
+    if (sessao->sessao().gerente)
+        btnPromo = caixa.addButton(QStringLiteral("Fazer promoção"), QMessageBox::ActionRole);
+    caixa.addButton(QStringLiteral("Fechar"), QMessageBox::RejectRole);
+    caixa.exec();
+    if (caixa.clickedButton() == btnVer) {
+        vencimentosClicked();
+    } else if (btnPromo && caixa.clickedButton() == btnPromo) {
+        PromocoesDialog dlg(this);
+        dlg.exec();
+        atualizarTableview();
+    }
 }
 
 void MainWindow::vencimentosClicked()

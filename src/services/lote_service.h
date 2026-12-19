@@ -39,8 +39,8 @@ public:
 
     // Limite de datas aceito na digitação (evita 2062 por 2026): até 15 anos à frente.
     static constexpr int kMaxAnosFrente = 15;
-    // Aviso da tela inicial: lotes que vencem em até tantos dias.
-    static constexpr int kDiasAviso = 30;
+    // Aviso (tela inicial e notificação ao entrar): lotes que vencem em até tantos dias, a tempo de fazer promoção.
+    static constexpr int kDiasAviso = 15;
 
 private:
     Lote_repository repo;
