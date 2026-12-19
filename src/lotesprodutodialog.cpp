@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <QColor>
-#include <QDateEdit>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -44,14 +43,11 @@ LotesProdutoDialog::LotesProdutoDialog(qlonglong idProduto, const QString &descr
     titulo->setTextFormat(Qt::RichText);
     titulo->setWordWrap(true);
 
-    validade_ = new QDateEdit;
-    validade_->setCalendarPopup(true);
-    validade_->setDisplayFormat("dd/MM/yyyy");
-    validade_->setLocale(ptBR());
-    // a validade nunca vem preenchida: o operador precisa digitar a do lote (um erro aqui é o biscoito vencendo sem aviso)
-    validade_->setMinimumDate(QDate::currentDate().addYears(-2));
-    validade_->setSpecialValueText("— informe a validade —");
-    validade_->setDate(validade_->minimumDate());
+    // a validade nunca vem preenchida: o operador digita a do lote (só números: 15032027 -> 15/03/2027)
+    validade_ = new QLineEdit;
+    validade_->setInputMask("00/00/0000;_");
+    validade_->setPlaceholderText("dd/mm/aaaa");
+    validade_->setMaximumWidth(160);
     quantidade_ = new QDoubleSpinBox;
     quantidade_->setLocale(ptBR());
     quantidade_->setDecimals(3);
@@ -105,12 +101,15 @@ LotesProdutoDialog::LotesProdutoDialog(qlonglong idProduto, const QString &descr
     layout->addLayout(rodape);
 
     carregar();
+    validade_->setFocus();
+    validade_->setCursorPosition(0);
 }
 
 void LotesProdutoDialog::sugerirQuantidade(double quantidade)
 {
     quantidade_->setValue(quantidade);
     validade_->setFocus();
+    validade_->setCursorPosition(0);
 }
 
 void LotesProdutoDialog::carregar()
@@ -142,18 +141,20 @@ void LotesProdutoDialog::carregar()
 void LotesProdutoDialog::adicionar()
 {
     lblAviso_->clear();
-    if (validade_->date() == validade_->minimumDate()) {
-        lblAviso_->setText("Informe a validade do lote.");
+    const QDate data = QDate::fromString(validade_->text(), "dd/MM/yyyy");
+    if (!data.isValid()) {
+        lblAviso_->setText("Digite a validade completa do lote, no formato dd/mm/aaaa.");
         validade_->setFocus();
+        validade_->setCursorPosition(0);
         return;
     }
-    const auto r = servico_.registrar(idProduto_, validade_->date(), quantidade_->value(), observacao_->text());
+    const auto r = servico_.registrar(idProduto_, data, quantidade_->value(), observacao_->text());
     if (!r.ok) {
         lblAviso_->setText(r.msg);
         return;
     }
     registrou_ = true;
-    validade_->setDate(validade_->minimumDate());
+    validade_->clear();
     quantidade_->setValue(0);
     observacao_->clear();
     carregar();

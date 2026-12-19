@@ -4,7 +4,6 @@
 #include <QDialog>
 #include "services/lote_service.h"
 
-class QDateEdit;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
@@ -30,7 +29,7 @@ private:
     qlonglong idProduto_;
     Lote_service servico_;
     bool registrou_ = false;
-    QDateEdit *validade_ = nullptr;
+    QLineEdit *validade_ = nullptr;      // dd/MM/aaaa, digitado (máscara)
     QDoubleSpinBox *quantidade_ = nullptr;
     QLineEdit *observacao_ = nullptr;
     QLabel *lblAviso_ = nullptr;
