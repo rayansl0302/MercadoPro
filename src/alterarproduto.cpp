@@ -8,6 +8,7 @@
 #include <QPushButton>
 #include "saidausopropriodialog.h"
 #include "lotesprodutodialog.h"
+#include "promocoesdialog.h"
 #include "ui_alterarproduto.h"
 #include "mainwindow.h"
 #include "QSqlQuery"
@@ -54,6 +55,16 @@ AlterarProduto::AlterarProduto(QWidget *parent) :
     connect(btnValidades, &QPushButton::clicked, this, [this]() {
         LotesProdutoDialog dlg(idAlt.toLongLong(), ui->Ledit_AltDesc->text(), this);
         dlg.exec();
+    });
+    // promoção (de/por) só deste produto, sem passar pela tela de promoções
+    btnPromocao = new QPushButton(QStringLiteral("Promoção (de/por)..."), ui->groupBox->parentWidget());
+    btnPromocao->setToolTip(QStringLiteral("Coloca este produto em promoção (de/por) ou encerra a promoção dele. Vale o preço da promoção até a data final."));
+    connect(btnPromocao, &QPushButton::clicked, this, [this]() {
+        if (PromocoesDialog::promocaoDoProduto(idAlt.toLongLong(), this)) {
+            // o preço do cadastro mudou: fecha para não regravar o preço antigo que está na tela
+            emit produtoAlterado();
+            accept();
+        }
     });
     reorganizarAbaPrincipal();
     util->setParent(this);
@@ -129,7 +140,8 @@ void AlterarProduto::reorganizarAbaPrincipal()
     chRevenda->setGeometry(x, y + 90, w, 24);
     btnSaidaUsoProprio->setGeometry(x, y + 124, 200, 32);
     btnValidades->setGeometry(x + 210, y + 124, 200, 32);
-    ui->tabWidget->setMinimumHeight(y + 124 + 32 + ui->tabWidget->tabBar()->height() + 24);
+    btnPromocao->setGeometry(x, y + 164, 200, 32);
+    ui->tabWidget->setMinimumHeight(y + 164 + 32 + ui->tabWidget->tabBar()->height() + 24);
 }
 
 AlterarProduto::~AlterarProduto()

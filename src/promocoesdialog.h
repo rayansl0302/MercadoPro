@@ -15,6 +15,10 @@ class PromocoesDialog : public QDialog
 public:
     explicit PromocoesDialog(QWidget *parent = nullptr);
 
+    // Promoção de UM produto, direto do cadastro dele: inicia, altera ou encerra (o de/por manual).
+    // Retorna true se mudou alguma coisa (o preço do cadastro muda junto).
+    static bool promocaoDoProduto(qlonglong idProduto, QWidget *parent);
+
 private slots:
     void adicionar();
     void alterar();

@@ -49,10 +49,10 @@ double lerPreco(QString t)
 class FormPromocao : public QDialog
 {
 public:
-    FormPromocao(QWidget *parent, const QList<ProdutoDTO> &candidatos, const PromocaoDTO *existente)
+    FormPromocao(QWidget *parent, const QList<ProdutoDTO> &candidatos, const PromocaoDTO *existente, bool jaEmPromocao = true)
         : QDialog(parent), lista(candidatos)
     {
-        setWindowTitle(existente ? QStringLiteral("Alterar promoção") : QStringLiteral("Nova promoção"));
+        setWindowTitle(existente && jaEmPromocao ? QStringLiteral("Alterar promoção") : QStringLiteral("Nova promoção"));
         resize(520, existente ? 330 : 560);
         auto *lay = new QVBoxLayout(this);
 
@@ -89,7 +89,7 @@ public:
         lay->addWidget(new QLabel(QStringLiteral("Preço da promoção na gôndola (\"por\"):"), this));
         por = new QLineEdit(this);
         por->setPlaceholderText(QStringLiteral("Ex.: 3,99"));
-        if (existente)
+        if (existente && jaEmPromocao)
             por->setText(reais(PrecoTaxa::comTaxa(existente->precoPor)));
         lay->addWidget(por);
         resumo = new QLabel(this);
@@ -104,7 +104,7 @@ public:
         ate->setMinimumDate(QDate::currentDate());
         lay->addWidget(ate);
         connect(semData, &QCheckBox::toggled, ate, &QWidget::setDisabled);
-        if (existente) {
+        if (existente && jaEmPromocao) {
             const QDate d = QDate::fromString(existente->ate, Qt::ISODate);
             semData->setChecked(!d.isValid());
             if (d.isValid())
@@ -295,6 +295,46 @@ qlonglong PromocoesDialog::idSelecionado() const
 {
     const int linha = tabela->currentRow();
     return linha >= 0 && linha < promocoes.size() ? promocoes.at(linha).idProduto : 0;
+}
+
+bool PromocoesDialog::promocaoDoProduto(qlonglong idProduto, QWidget *parent)
+{
+    PromocaoDTO p;
+    bool emPromocao = false;
+    Promocao_repository repo;
+    if (idProduto <= 0 || !repo.produto(idProduto, &p, &emPromocao)) {
+        QMessageBox::warning(parent, QStringLiteral("Promoção"), QStringLiteral("Produto não encontrado."));
+        return false;
+    }
+    if (emPromocao) {
+        QMessageBox escolha(QMessageBox::Question, QStringLiteral("Promoção"),
+                            QStringLiteral("\"%1\" já está em promoção (de R$ %2 por R$ %3).")
+                                .arg(p.descricao, reais(PrecoTaxa::comTaxa(p.precoDe)), reais(PrecoTaxa::comTaxa(p.precoPor))),
+                            QMessageBox::NoButton, parent);
+        QPushButton *btnAlterar = escolha.addButton(QStringLiteral("Alterar a promoção"), QMessageBox::AcceptRole);
+        QPushButton *btnEncerrar = escolha.addButton(QStringLiteral("Encerrar (voltar ao preço de antes)"), QMessageBox::DestructiveRole);
+        escolha.addButton(QStringLiteral("Cancelar"), QMessageBox::RejectRole);
+        escolha.exec();
+        if (escolha.clickedButton() == btnEncerrar) {
+            const auto r = Promocao_service().encerrar(idProduto);
+            if (!r.ok) {
+                QMessageBox::warning(parent, QStringLiteral("Promoção"), r.msg);
+                return false;
+            }
+            return true;
+        }
+        if (escolha.clickedButton() != btnAlterar)
+            return false;
+    }
+    FormPromocao f(parent, {}, &p, emPromocao);
+    if (f.exec() != QDialog::Accepted)
+        return false;
+    const auto r = Promocao_service().definir(idProduto, f.precoPorBase, f.fim);
+    if (!r.ok) {
+        QMessageBox::warning(parent, QStringLiteral("Promoção"), r.msg);
+        return false;
+    }
+    return true;
 }
 
 void PromocoesDialog::adicionar()

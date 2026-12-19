@@ -58,6 +58,7 @@ protected:
     void showEvent(QShowEvent *e) override;
     class QPushButton *btnSaidaUsoProprio = nullptr;
     class QPushButton *btnValidades = nullptr;
+    class QPushButton *btnPromocao = nullptr;
     double quantidadeOriginal = 0;   // estoque ao abrir: se subir ao salvar, pergunta a validade do que chegou
 
 private:
