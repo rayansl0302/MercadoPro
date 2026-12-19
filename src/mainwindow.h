@@ -107,7 +107,6 @@ private slots:
     void historicoSaidasUsoProprio();
     void vencimentosClicked();
     void avisarVencimentosProximos();   // notificação ao entrar: produtos que vencem em até 15 dias (a tempo de fazer promoção)
-    QString ultimoAvisoValidade_;       // entrada da sessão que já recebeu o aviso (uma vez por login)
     void maquinasCartaoClicked();
 
 
@@ -170,6 +169,7 @@ private slots:
     void mostrarAvisoTimeout(int segundosRestantes);
 
 private:
+    QString ultimoAvisoValidade_;   // entrada da sessão que já recebeu o aviso de validade (uma vez por login)
     Ui::MainWindow *ui;
     // ACBrNFe *acbr;
     bool verificarCodigoBarras();
