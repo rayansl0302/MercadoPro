@@ -4,7 +4,7 @@
 #include <QString>
 
 struct ProdutoDTO {
-    qlonglong id;
+    qlonglong id = 0;
     double quantidade;
     QString descricao;
     double preco;

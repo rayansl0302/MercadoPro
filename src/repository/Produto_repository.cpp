@@ -362,6 +362,7 @@ ProdutoDTO Produto_Repository::getProduto(qlonglong id){
     }
 
     while(query.next()){
+        prod.id = id;
         prod.aliquotaIcms = query.value("aliquota_imposto").toDouble();
         prod.cest = query.value("cest").toString();
         prod.codigoBarras = query.value("codigo_barras").toString();
