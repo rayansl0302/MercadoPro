@@ -57,6 +57,8 @@ protected:
     void reorganizarAbaPrincipal();   // empilha aviso de taxa, caixas e botão abaixo do grupo Preços, sem sobrepor
     void showEvent(QShowEvent *e) override;
     class QPushButton *btnSaidaUsoProprio = nullptr;
+    class QPushButton *btnValidades = nullptr;
+    double quantidadeOriginal = 0;   // estoque ao abrir: se subir ao salvar, pergunta a validade do que chegou
 
 private:
     QSet<QString> generatedNumbers;

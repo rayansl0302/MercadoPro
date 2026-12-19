@@ -24,6 +24,7 @@
 #include "services/test_entrega.h"
 #include "services/test_lanches.h"
 #include "services/test_saidausoproprio.h"
+#include "services/test_lotes.h"
 #include "services/test_maquinacartao.h"
 #include "services/test_precotaxa.h"
 #include "services/test_promocaovenda.h"
@@ -77,6 +78,7 @@ int main(int argc, char *argv[])
     rodar(new TestEntrega);
     rodar(new TestLanches);
     rodar(new TestSaidaUsoProprio);
+    rodar(new TestLotes);
     rodar(new TestMaquinaCartao);
     rodar(new TestPrecoTaxa);
     rodar(new TestPromocaoVenda);

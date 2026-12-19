@@ -7,6 +7,7 @@
 #include "services/precotaxa_service.h"
 #include <QPushButton>
 #include "saidausopropriodialog.h"
+#include "lotesprodutodialog.h"
 #include "ui_alterarproduto.h"
 #include "mainwindow.h"
 #include "QSqlQuery"
@@ -46,6 +47,13 @@ AlterarProduto::AlterarProduto(QWidget *parent) :
             emit produtoAlterado();
             accept();
         }
+    });
+    // validade por lote: cada entrada de mercadoria tem a sua validade (biscoito, laticínio, enlatado...)
+    btnValidades = new QPushButton(QStringLiteral("Validades / lotes..."), ui->groupBox->parentWidget());
+    btnValidades->setToolTip(QStringLiteral("Registra a validade de cada lote que chegou e mostra o que está perto de vencer."));
+    connect(btnValidades, &QPushButton::clicked, this, [this]() {
+        LotesProdutoDialog dlg(idAlt.toLongLong(), ui->Ledit_AltDesc->text(), this);
+        dlg.exec();
     });
     reorganizarAbaPrincipal();
     util->setParent(this);
@@ -120,6 +128,7 @@ void AlterarProduto::reorganizarAbaPrincipal()
     chBalanca->setGeometry(x, y + 60, w, 24);
     chRevenda->setGeometry(x, y + 90, w, 24);
     btnSaidaUsoProprio->setGeometry(x, y + 124, 200, 32);
+    btnValidades->setGeometry(x + 210, y + 124, 200, 32);
     ui->tabWidget->setMinimumHeight(y + 124 + 32 + ui->tabWidget->tabBar()->height() + 24);
 }
 
@@ -132,6 +141,7 @@ AlterarProduto::~AlterarProduto()
 void AlterarProduto::TrazerInfo(const ProdutoDTO &produto)
 {
     barrasAlt = produto.codigoBarras;
+    quantidadeOriginal = produto.quantidade;
 
     ui->Ledit_AltDesc->setText(produto.descricao);
     ui->Ledit_AltQuant->setText(portugues.toString(produto.quantidade, 'f', 2));
@@ -187,6 +197,16 @@ void AlterarProduto::TrazerInfo(const ProdutoDTO &produto)
      if (!res.ok) {
          QMessageBox::warning(this, "Erro", res.msg);
          return;
+     }
+
+     // entrou mercadoria (a quantidade subiu): pergunta a validade do lote que chegou
+     const double entrou = p.quantidade - quantidadeOriginal;
+     if (entrou > 0.0001 && !p.semControleEstoque && idAlt.toLongLong() > 0) {
+         QMessageBox::information(this, "Validade",
+             QStringLiteral("Entraram %1 unidade(s). Informe a validade deste lote.").arg(portugues.toString(entrou, 'g', 10)));
+         LotesProdutoDialog dlg(idAlt.toLongLong(), p.descricao, this);
+         dlg.sugerirQuantidade(entrou);
+         dlg.exec();
      }
 
      emit produtoAlterado();

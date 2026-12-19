@@ -44,6 +44,7 @@ set(TEST_SOURCES
     services/test_entrega.cpp
     services/test_lanches.cpp
     services/test_saidausoproprio.cpp
+    services/test_lotes.cpp
     services/test_maquinacartao.cpp
     services/test_precotaxa.cpp
     services/test_promocaovenda.cpp
@@ -79,6 +80,7 @@ add_executable(QEstoqueLojaTests
     services/test_entrega.h services/test_entrega.cpp
     services/test_lanches.h services/test_lanches.cpp
     services/test_saidausoproprio.h services/test_saidausoproprio.cpp
+    services/test_lotes.h services/test_lotes.cpp
     services/test_maquinacartao.h services/test_maquinacartao.cpp
     services/test_precotaxa.h services/test_precotaxa.cpp
     services/test_promocaovenda.h services/test_promocaovenda.cpp

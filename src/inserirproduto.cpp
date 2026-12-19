@@ -1,4 +1,5 @@
 #include "inserirproduto.h"
+#include "lotesprodutodialog.h"
 #include <QBoxLayout>
 #include <QCheckBox>
 #include <QGridLayout>
@@ -233,6 +234,18 @@ void InserirProduto::on_Btn_Enviar_clicked()
         default:
             QMessageBox::warning(this, "Erro", r.msg);
             return;
+        }
+    }
+
+    // produto novo com estoque: pergunta a validade do lote inicial
+    if (r.ok && p.quantidade > 0.0001 && !p.semControleEstoque) {
+        const qlonglong idNovo = service.getProdutoPeloCodBarras(p.codigoBarras).id;
+        if (idNovo > 0) {
+            QMessageBox::information(this, "Validade",
+                QStringLiteral("Informe a validade do estoque que você está cadastrando."));
+            LotesProdutoDialog dlg(idNovo, p.descricao, this);
+            dlg.sugerirQuantidade(p.quantidade);
+            dlg.exec();
         }
     }
 

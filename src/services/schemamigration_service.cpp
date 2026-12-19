@@ -2565,6 +2565,48 @@ SchemaMigration_service::Resultado SchemaMigration_service::update() {
             break;
         }
 
+        case 35:
+        {
+            // versao 36: validade por lote. Cada entrada de mercadoria registra a validade e a quantidade que chegou;
+            // o sistema avisa o que vence ou venceu (ver Lote_service).
+            if (!db.transaction()) {
+                qDebug() << "Error: unable to start transaction";
+                return {false, SchemaErro::ErroMigracao, "Erro ao iniciar migracao 36", dbSchemaVersion};
+            }
+            const QString pk36 = DatabaseConnection_service::isPostgres() ? "SERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY AUTOINCREMENT";
+            const QStringList comandos36 = {
+                "CREATE TABLE IF NOT EXISTS produto_lotes ("
+                "  id " + pk36 + ","
+                "  id_produto INTEGER NOT NULL,"
+                "  validade TEXT NOT NULL,"
+                "  quantidade DOUBLE PRECISION NOT NULL,"
+                "  observacao TEXT,"
+                "  criado_em TEXT NOT NULL,"
+                "  FOREIGN KEY (id_produto) REFERENCES produtos(id))",
+                "CREATE INDEX IF NOT EXISTS idx_produto_lotes_produto ON produto_lotes(id_produto)",
+                "CREATE INDEX IF NOT EXISTS idx_produto_lotes_validade ON produto_lotes(validade)"
+            };
+            for (const QString &sql : comandos36) {
+                QSqlQuery query(db);
+                if (!query.exec(sql)) {
+                    qDebug() << "Erro migracao 36:" << query.lastError().text() << "SQL:" << sql;
+                    db.rollback();
+                    return {false, SchemaErro::ErroMigracao, "Erro na migracao 36 (validade por lote)", dbSchemaVersion};
+                }
+            }
+            if (!setSchemaVersion(36)) {
+                db.rollback();
+                return {false, SchemaErro::ErroMigracao, "Erro ao gravar versao 36", dbSchemaVersion};
+            }
+            if (!db.commit()) {
+                db.rollback();
+                return {false, SchemaErro::ErroMigracao, "Erro ao confirmar migracao 36", dbSchemaVersion};
+            }
+            dbSchemaVersion = 36;
+            qDebug() << "Migracao para versao 36 concluida.";
+            break;
+        }
+
         }
     }
     qDebug() << "ultima versao schema " <<  dbSchemaLastVersion;

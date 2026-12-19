@@ -159,6 +159,8 @@ set(QESTOQUE_SOURCES
     src/services/maquinacartao_service.cpp
     src/services/precotaxa_service.cpp
     src/services/saidausoproprio_service.cpp
+    src/repository/lote_repository.cpp
+    src/services/lote_service.cpp
     src/repository/relatorios_repository.cpp
     src/repository/contaspagar_repository.cpp
     src/repository/entrega_repository.cpp
@@ -411,6 +413,11 @@ if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
         src/empresadialog.h src/empresadialog.cpp
         src/produtoemvendasdialog.h src/produtoemvendasdialog.cpp
         src/saidausopropriodialog.h src/saidausopropriodialog.cpp
+        src/dto/Lote_dto.h
+        src/repository/lote_repository.h src/repository/lote_repository.cpp
+        src/services/lote_service.h src/services/lote_service.cpp
+        src/lotesprodutodialog.h src/lotesprodutodialog.cpp
+        src/vencimentosjanela.h src/vencimentosjanela.cpp
         src/contareceberdialogs.h src/contareceberdialogs.cpp
         src/extratoclientedialog.h src/extratoclientedialog.cpp
         src/contasreceberjanela.h src/contasreceberjanela.cpp

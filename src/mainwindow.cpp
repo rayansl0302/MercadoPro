@@ -105,6 +105,8 @@
 #include <QCloseEvent>
 #include "services/sessao_service.h"
 #include "saidausopropriodialog.h"
+#include "vencimentosjanela.h"
+#include "services/lote_service.h"
 #include "maquinascartaodialog.h"
 #include <QInputDialog>
 #include <QLineEdit>
@@ -667,6 +669,7 @@ void MainWindow::montarMenuInicial()
     m->adicionarBotao("file-text", "Orçamentos", "Criar e consultar orçamentos", [this]() { ui->Btn_Orcamento->click(); });
     m->adicionarBotao("map-pin", "Entrega", "Pedido de entrega com preços de entrega", [this]() { abrirPedidoEntrega(); });
     m->adicionarBotao("clipboard-list", "Saída de estoque", "Tirar produto do estoque com motivo (consumo, quebra, vencido...)", [this]() { historicoSaidasUsoProprio(); });
+    m->adicionarBotao("triangle-alert", "Vencimentos", "Produtos vencidos ou perto de vencer, por lote", [this]() { vencimentosClicked(); });
 
     if (gerente) {
     m->adicionarGrupo("Cadastros");
@@ -1064,28 +1067,48 @@ void MainWindow::atualizarAlertaContas()
 {
     if (!menuInicial)
         return;
-    // o aviso de contas vencidas é só do gerente
-    if (!Sessao_service::instancia()->sessao().gerente) {
-        menuInicial->definirAlerta(QString());
-        return;
-    }
-    ContasPagar_service servico;
-    const ResumoContasPagarDTO r = servico.resumo(Empresa_service::instancia()->idAtiva());
     QLocale ptBR(QLocale::Portuguese, QLocale::Brazil);
-    QStringList partes;
-    if (r.qtdVencidas > 0)
-        partes << QStringLiteral("%1 conta(s) vencida(s) (%2)").arg(r.qtdVencidas).arg(ptBR.toCurrencyString(r.valorVencidas, "R$ "));
-    if (r.qtdHoje > 0)
-        partes << QStringLiteral("%1 vence(m) hoje (%2)").arg(r.qtdHoje).arg(ptBR.toCurrencyString(r.valorHoje, "R$ "));
-    if (partes.isEmpty()) {
+    // o aviso de contas vencidas é só do gerente; o de validade vale para todos (quem repõe a prateleira vê)
+    ResumoContasPagarDTO r;
+    QStringList contas;
+    if (Sessao_service::instancia()->sessao().gerente) {
+        ContasPagar_service servico;
+        r = servico.resumo(Empresa_service::instancia()->idAtiva());
+        if (r.qtdVencidas > 0)
+            contas << QStringLiteral("%1 conta(s) vencida(s) (%2)").arg(r.qtdVencidas).arg(ptBR.toCurrencyString(r.valorVencidas, "R$ "));
+        if (r.qtdHoje > 0)
+            contas << QStringLiteral("%1 vence(m) hoje (%2)").arg(r.qtdHoje).arg(ptBR.toCurrencyString(r.valorHoje, "R$ "));
+    }
+    Lote_service lotes;
+    const ResumoVencimentosDTO v = lotes.resumo(Lote_service::kDiasAviso);
+    QStringList validades;
+    if (v.qtdVencidos > 0)
+        validades << QStringLiteral("%1 lote(s) VENCIDO(S) (%2 em custo)").arg(v.qtdVencidos).arg(ptBR.toCurrencyString(v.custoVencidos, "R$ "));
+    if (v.qtdProximos > 0)
+        validades << QStringLiteral("%1 lote(s) vencem em até %2 dias").arg(v.qtdProximos).arg(Lote_service::kDiasAviso);
+
+    if (contas.isEmpty() && validades.isEmpty()) {
         menuInicial->definirAlerta(QString());
         return;
     }
-    menuInicial->definirAlerta(QStringLiteral("Contas a pagar: %1 — clique para ver").arg(partes.join("  ·  ")),
-                               [this, vencidas = r.qtdVencidas]() {
-                                   contasPagarClicked(vencidas > 0 ? QStringLiteral("VENCIDA") : QString(kContaAberta));
+    QStringList textos;
+    if (!validades.isEmpty())
+        textos << QStringLiteral("Validade: %1").arg(validades.join("  ·  "));
+    if (!contas.isEmpty())
+        textos << QStringLiteral("Contas a pagar: %1").arg(contas.join("  ·  "));
+    // o clique abre o que é mais urgente: conta vencida, depois produto vencido, depois o que sobrar
+    const bool contaVencida = r.qtdVencidas > 0;
+    const bool produtoVencido = v.qtdVencidos > 0;
+    menuInicial->definirAlerta(QStringLiteral("%1 — clique para ver").arg(textos.join("   |   ")),
+                               [this, contaVencida, produtoVencido, temContas = !contas.isEmpty()]() {
+                                   if (contaVencida)
+                                       contasPagarClicked(QStringLiteral("VENCIDA"));
+                                   else if (produtoVencido || !temContas)
+                                       vencimentosClicked();
+                                   else
+                                       contasPagarClicked(QString(kContaAberta));
                                },
-                               r.qtdVencidas > 0);
+                               contaVencida || produtoVencido);
 }
 
 void MainWindow::montarMenuCaixa()
@@ -1841,6 +1864,13 @@ void MainWindow::historicoSaidasUsoProprio()
 {
     HistoricoSaidasDialog dlg(this);
     dlg.exec();
+}
+
+void MainWindow::vencimentosClicked()
+{
+    VencimentosJanela janela(this);
+    janela.exec();
+    atualizarAlertaContas();
 }
 
 void MainWindow::verProd(){
