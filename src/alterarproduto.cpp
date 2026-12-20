@@ -1,5 +1,6 @@
 #include <QTabBar>
 #include <QShowEvent>
+#include <QResizeEvent>
 #include "alterarproduto.h"
 #include <QBoxLayout>
 #include <QCheckBox>
@@ -66,6 +67,16 @@ AlterarProduto::AlterarProduto(QWidget *parent) :
             accept();
         }
     });
+    // mesmo visual do cadastro de produto: janela larga, campos altos, grupo branco sobre fundo claro
+    setStyleSheet(QStringLiteral(
+        "AlterarProduto { background-color: #F2F7F4; }"
+        "QLabel { color: #142D45; }"
+        "QLineEdit, QComboBox { min-height: 28px; }"
+        "QTabWidget::pane { background: transparent; border: none; top: 0px; }"
+        "QGroupBox { background-color: white; border: 1px solid #d5dee9; border-radius: 10px; margin-top: 16px; padding: 16px 14px 12px 14px; font-weight: 700; }"
+        "QGroupBox::title { subcontrol-origin: margin; left: 14px; padding: 0 6px; color: #142D45; background-color: #F2F7F4; }"));
+    setMinimumWidth(580);
+    resize(640, 700);
     reorganizarAbaPrincipal();
     util->setParent(this);
     db = QSqlDatabase::database();
@@ -118,9 +129,30 @@ void AlterarProduto::showEvent(QShowEvent *e)
     reorganizarAbaPrincipal();
 }
 
+void AlterarProduto::resizeEvent(QResizeEvent *e)
+{
+    QDialog::resizeEvent(e);
+    reorganizarAbaPrincipal();
+}
+
 void AlterarProduto::reorganizarAbaPrincipal()
 {
     QWidget *aba = ui->groupBox->parentWidget();
+    // campos esticados na largura da janela (as abas são posicionadas à mão, sem layout)
+    const int mg = 18;
+    const int fw = qMax(480, ui->tabWidget->width() - 2 * mg - 8);
+    ui->Ledit_AltBarras->parentWidget()->setGeometry(mg, 22, fw, 34);
+    ui->Ledit_AltDesc->parentWidget()->setGeometry(mg, 68, fw, 34);
+    ui->CBox_AltUCom->setGeometry(mg, 114, 110, 34);
+    ui->Ledit_AltQuant->parentWidget()->setGeometry(mg + 120, 114, fw - 120, 34);
+    ui->groupBox->setGeometry(mg, 160, fw, 190);
+    ui->Check_AltNf->setGeometry(mg, 20, fw, 24);
+    ui->Ledit_AltNCM->parentWidget()->setGeometry(mg, 56, fw, 34);
+    ui->Lbl_AltNCMDesc->setGeometry(mg, 94, fw, 34);
+    ui->Ledit_AltAliquota->parentWidget()->setGeometry(mg, 136, fw, 34);
+    ui->Ledit_AltCSOSN->parentWidget()->setGeometry(mg, 180, fw, 34);
+    ui->Ledit_AltPIS->parentWidget()->setGeometry(mg, 224, fw, 34);
+    ui->Ledit_AltCEST->parentWidget()->setGeometry(mg, 268, fw, 34);
     const int x = ui->groupBox->x();
     const int w = ui->groupBox->width();
     // o conteúdo do grupo pode passar da borda (fonte maior no Windows): parte do ponto mais baixo
@@ -138,10 +170,10 @@ void AlterarProduto::reorganizarAbaPrincipal()
     chUsoLoja->setGeometry(x, y + 30, w, 24);
     chBalanca->setGeometry(x, y + 60, w, 24);
     chRevenda->setGeometry(x, y + 90, w, 24);
-    btnSaidaUsoProprio->setGeometry(x, y + 124, 200, 32);
-    btnValidades->setGeometry(x + 210, y + 124, 200, 32);
-    btnPromocao->setGeometry(x, y + 164, 200, 32);
-    ui->tabWidget->setMinimumHeight(y + 164 + 32 + ui->tabWidget->tabBar()->height() + 24);
+    btnSaidaUsoProprio->setGeometry(x, y + 124, 220, 34);
+    btnValidades->setGeometry(x + 230, y + 124, 220, 34);
+    btnPromocao->setGeometry(x, y + 168, 220, 34);
+    ui->tabWidget->setMinimumHeight(y + 168 + 34 + ui->tabWidget->tabBar()->height() + 24);
 }
 
 AlterarProduto::~AlterarProduto()

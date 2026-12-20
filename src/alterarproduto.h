@@ -56,6 +56,7 @@ protected:
     void atualizarPrecoComTaxa();
     void reorganizarAbaPrincipal();   // empilha aviso de taxa, caixas e botão abaixo do grupo Preços, sem sobrepor
     void showEvent(QShowEvent *e) override;
+    void resizeEvent(QResizeEvent *e) override;
     class QPushButton *btnSaidaUsoProprio = nullptr;
     class QPushButton *btnValidades = nullptr;
     class QPushButton *btnPromocao = nullptr;
