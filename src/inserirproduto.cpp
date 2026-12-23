@@ -1,5 +1,7 @@
 #include "inserirproduto.h"
-#include "lotesprodutodialog.h"
+#include "services/lote_service.h"
+#include <QLineEdit>
+#include <QRegularExpression>
 #include <QBoxLayout>
 #include <QCheckBox>
 #include <QGridLayout>
@@ -35,6 +37,20 @@ InserirProduto::InserirProduto(QWidget *parent)
         rolagem->setWidget(ui->tabWidget);
         raiz->insertWidget(pos, rolagem, 1);
         setMinimumHeight(420);
+    }
+
+    // validade do estoque que está entrando: campo do próprio cadastro, abaixo da quantidade
+    edtValidade = new QLineEdit(this);
+    edtValidade->setInputMask(QStringLiteral("00/00/0000;_"));
+    edtValidade->setToolTip(QStringLiteral("Digite só os números (dia, mês e ano). Deixe em branco se o produto não vence."));
+    if (auto *grade = qobject_cast<QGridLayout *>(ui->Ledit_Quant->parentWidget()->layout())) {
+        const int linha = grade->rowCount();
+        grade->addWidget(new QLabel(QStringLiteral("Validade (dd/mm/aaaa) - opcional"), this), linha, 0, 1, 2);
+        grade->addWidget(edtValidade, linha + 1, 0, 1, 2);
+        QWidget::setTabOrder(ui->Ledit_Quant, edtValidade);
+        QWidget::setTabOrder(edtValidade, ui->Ledit_PrecoFornecedor);
+    } else {
+        edtValidade->hide();
     }
 
     // produto sem controle de estoque (ovos, a granel...): venda e devolução não mexem na quantidade
@@ -152,6 +168,18 @@ void InserirProduto::preencherCamposProduto(const ProdutoDTO &prod)
     on_Ledit_NCM_editingFinished();
 }
 
+void InserirProduto::clonarDe(const ProdutoDTO &prod)
+{
+    // sem recalcular preço/percentual campo a campo: os valores entram como estão no produto original
+    atualizando = true;
+    preencherCamposProduto(prod);
+    atualizando = false;
+    ui->Ledit_CBarras->clear();
+    edtValidade->clear();
+    setWindowTitle(QStringLiteral("Clonar produto"));
+    ui->Ledit_CBarras->setFocus();
+}
+
 void InserirProduto::on_Btn_GerarCBarras_clicked()
 {
     QString codigo = CodigoBarrasUtil::gerarNumeroCodigoBarrasNaoFiscal();
@@ -202,6 +230,24 @@ void InserirProduto::on_Btn_Enviar_clicked()
     p.csosn = ui->Ledit_CSOSN->text();
     p.pis = ui->Ledit_PIS->text();
 
+    // confere a validade antes de gravar, para não salvar o produto com a data digitada errada
+    QDate validade;
+    if (edtValidade->text().contains(QRegularExpression(QStringLiteral("\\d")))) {
+        validade = QDate::fromString(edtValidade->text(), QStringLiteral("dd/MM/yyyy"));
+        QString problema;
+        if (!validade.isValid())
+            problema = QStringLiteral("Digite a validade completa, no formato dd/mm/aaaa, ou deixe em branco.");
+        else if (validade > QDate::currentDate().addYears(Lote_service::kMaxAnosFrente))
+            problema = QStringLiteral("Confira a validade: a data está muito longe.");
+        else if (p.quantidade <= 0)
+            problema = QStringLiteral("Para registrar a validade, informe a quantidade que chegou.");
+        if (!problema.isEmpty()) {
+            QMessageBox::warning(this, "Validade", problema);
+            edtValidade->setFocus();
+            return;
+        }
+    }
+
     auto r = service.inserir(p);
 
     if (!r.ok) {
@@ -237,16 +283,14 @@ void InserirProduto::on_Btn_Enviar_clicked()
         }
     }
 
-    // produto novo com estoque: pergunta a validade do lote inicial
-    if (r.ok && p.quantidade > 0.0001 && !p.semControleEstoque) {
+    // validade digitada no cadastro: vira o primeiro lote do produto
+    if (r.ok && validade.isValid()) {
         const qlonglong idNovo = service.getProdutoPeloCodBarras(p.codigoBarras).id;
-        if (idNovo > 0) {
-            QMessageBox::information(this, "Validade",
-                QStringLiteral("Informe a validade do estoque que você está cadastrando."));
-            LotesProdutoDialog dlg(idNovo, p.descricao, this);
-            dlg.sugerirQuantidade(p.quantidade);
-            dlg.exec();
-        }
+        Lote_service lotes;
+        const auto lote = lotes.registrar(idNovo, validade, p.quantidade, QString());
+        if (!lote.ok)
+            QMessageBox::warning(this, "Validade",
+                QStringLiteral("O produto foi salvo, mas a validade não: %1").arg(lote.msg));
     }
 
     emit produtoInserido();

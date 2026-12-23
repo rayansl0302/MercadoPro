@@ -417,15 +417,9 @@ void MainWindow::on_Btn_Pesquisa_clicked()
 
 }
 
-void MainWindow::on_Btn_Alterar_clicked()
+// produto da linha selecionada na lista (chamar só com uma linha selecionada)
+ProdutoDTO MainWindow::produtoSelecionado()
 {
-    if (!naListaDeProdutos()) {
-        irParaProdutos();
-        return;
-    }
-
-
-    if(ui->Tview_Produtos->selectionModel()->isSelected(ui->Tview_Produtos->currentIndex())){
     QItemSelectionModel *selectionModel = ui->Tview_Produtos->selectionModel();
     QModelIndex selectedIndex = selectionModel->selectedIndexes().first();
     auto cell = [&](int col) {
@@ -455,6 +449,34 @@ void MainWindow::on_Btn_Alterar_clicked()
     produto.usoLoja = doBanco.usoLoja;
     produto.balanca = doBanco.balanca;
     produto.revenda = doBanco.revenda;
+    return produto;
+}
+
+// cadastro novo já preenchido com os dados do produto selecionado, menos o código de barras
+void MainWindow::clonarProduto()
+{
+    if (!ui->Tview_Produtos->selectionModel()->isSelected(ui->Tview_Produtos->currentIndex())) {
+        QMessageBox::warning(this, "Erro", "Selecione um produto antes de clonar!");
+        return;
+    }
+    InserirProduto *janela = new InserirProduto;
+    janela->clonarDe(produtoSelecionado());
+    connect(janela, &InserirProduto::codigoBarrasExistenteSignal,
+            this, &MainWindow::mostrarProdutoPorCodigoBarras);
+    connect(janela, &InserirProduto::produtoInserido, this, &MainWindow::atualizarTableview);
+    janela->show();
+}
+
+void MainWindow::on_Btn_Alterar_clicked()
+{
+    if (!naListaDeProdutos()) {
+        irParaProdutos();
+        return;
+    }
+
+
+    if(ui->Tview_Produtos->selectionModel()->isSelected(ui->Tview_Produtos->currentIndex())){
+    const ProdutoDTO produto = produtoSelecionado();
 
     // criar janela
     AlterarProduto *alterar = new AlterarProduto;
@@ -1735,6 +1757,9 @@ void MainWindow::on_Tview_Produtos_customContextMenuRequested(const QPoint &pos)
     QMenu *gondolaMenu = new QMenu("Imprimir Nome e Preço (Gondola)", this);
 
     menu.addAction(actionMenuAlterarProd);
+    // clonar é um cadastro novo: só para quem pode cadastrar (gerente)
+    if (!Sessao_service::instancia()->ativa() || Sessao_service::instancia()->sessao().gerente)
+        menu.addAction(QStringLiteral("Clonar Produto"), this, [this]() { clonarProduto(); });
     menu.addAction(actionMenuDeletarProd);
     menu.addAction(actionSetLocalProd);
     menu.addAction(actionVerProduto);

@@ -174,6 +174,8 @@ private:
     // ACBrNFe *acbr;
     bool verificarCodigoBarras();
     QSet<QString> generatedNumbers;
+    ProdutoDTO produtoSelecionado();
+    void clonarProduto();
     QAction* actionMenuAlterarProd;
     QAction* actionMenuDeletarProd;
     QAction* actionSetLocalProd;

@@ -22,6 +22,8 @@ public:
     explicit InserirProduto(QWidget *parent = nullptr);
     ~InserirProduto();
     void preencherCamposProduto(const ProdutoDTO &prod);
+    // cadastro a partir de outro produto: tudo preenchido, menos o código de barras (e a validade, que é do lote)
+    void clonarDe(const ProdutoDTO &prod);
 private slots:
     void on_Btn_GerarCBarras_clicked();
 
@@ -46,6 +48,7 @@ private:
     class QCheckBox *chUsoLoja = nullptr;
     class QCheckBox *chBalanca = nullptr;
     class QCheckBox *chRevenda = nullptr;
+    class QLineEdit *edtValidade = nullptr;     // validade do estoque que está entrando (opcional)
     class QLabel *lblPrecoComTaxa = nullptr;   // "preço de venda com a taxa da maquininha"
     void atualizarPrecoComTaxa();
     QSet<QString> generatedNumbers;
