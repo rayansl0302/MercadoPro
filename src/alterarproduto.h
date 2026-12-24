@@ -5,6 +5,7 @@
 #include "mainwindow.h"
 #include <QLocale>
 #include <QSet>
+#include <functional>
 #include "util/ibptutil.h"
 #include "../services/Produto_service.h"
 #include "dto/Produto_dto.h"
@@ -33,6 +34,8 @@ public:
     QLocale portugues;
 
     void TrazerInfo(const ProdutoDTO &produto);
+    // operador sem perfil de gerente: só o preço fica editável, e mudar o preço pede autorizar()
+    void restringirAoPreco(std::function<bool(const QString &)> autorizar);
 private slots:
     void on_Btn_AltAceitar_accepted();
 
@@ -65,6 +68,8 @@ protected:
 private:
     QSet<QString> generatedNumbers;
     bool atualizando = false;
+    std::function<bool(const QString &)> autorizarPreco;   // vazio = sem restrição
+    double precoOriginal = 0;
     IbptUtil *util = new IbptUtil();
     Produto_Service *produtoService;
     QSqlDatabase db;

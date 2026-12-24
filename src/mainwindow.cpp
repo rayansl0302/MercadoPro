@@ -483,6 +483,8 @@ void MainWindow::on_Btn_Alterar_clicked()
     alterar->janelaPrincipal = this;
     alterar->idAlt = QString::number(produto.id);
     alterar->TrazerInfo(produto);
+    if (Sessao_service::instancia()->ativa() && !Sessao_service::instancia()->sessao().gerente)
+        alterar->restringirAoPreco([this](const QString &acao) { return exigirGerente(acao); });
     // alterar->setWindowModality(Qt::ApplicationModal);
     alterar->show();
     connect(alterar, &AlterarProduto::produtoAlterado, this,
@@ -693,6 +695,9 @@ void MainWindow::montarMenuInicial()
     m->adicionarBotao("clipboard-list", "Saída de estoque", "Tirar produto do estoque com motivo (consumo, quebra, vencido...)", [this]() { historicoSaidasUsoProprio(); });
     m->adicionarBotao("triangle-alert", "Vencimentos", "Produtos vencidos ou perto de vencer, por lote", [this]() { vencimentosClicked(); });
 
+    if (!gerente)
+        m->adicionarBotao("package", "Produtos", "Consultar produtos e alterar preço (com o PIN do gerente)", [this]() { irParaProdutos(); });
+
     if (gerente) {
     m->adicionarGrupo("Cadastros");
     m->adicionarBotao("package", "Produtos", "Lista de produtos e estoque", [this]() { irParaProdutos(); });
@@ -770,8 +775,8 @@ void MainWindow::aplicarPerfilNaInterface()
         return;
     const bool gerente = sessao->sessao().gerente;
 
-    // barra escura: operador comum só vê o atendimento (vendas, PDV, orçamento, clientes)
-    for (QWidget *w : {static_cast<QWidget *>(ui->Btn_AddProd), static_cast<QWidget *>(ui->Btn_Alterar),
+    // barra escura: operador comum vê o atendimento e o Alterar (só o preço, com o PIN do gerente)
+    for (QWidget *w : {static_cast<QWidget *>(ui->Btn_AddProd),
                        static_cast<QWidget *>(ui->Btn_Delete), static_cast<QWidget *>(ui->Btn_Relatorios),
                        static_cast<QWidget *>(ui->Btn_Entradas)})
         w->setVisible(gerente);
@@ -1769,8 +1774,11 @@ void MainWindow::on_Tview_Produtos_customContextMenuRequested(const QPoint &pos)
     // clonar é um cadastro novo: só para quem pode cadastrar (gerente)
     if (!Sessao_service::instancia()->ativa() || Sessao_service::instancia()->sessao().gerente)
         menu.addAction(QStringLiteral("Clonar Produto"), this, [this]() { clonarProduto(); });
-    menu.addAction(actionMenuDeletarProd);
-    menu.addAction(actionSetLocalProd);
+    // apagar e mudar o local são cadastro: o operador comum só mexe no preço (em Alterar Produto)
+    if (!Sessao_service::instancia()->ativa() || Sessao_service::instancia()->sessao().gerente) {
+        menu.addAction(actionMenuDeletarProd);
+        menu.addAction(actionSetLocalProd);
+    }
     menu.addAction(actionVerProduto);
     menu.addAction(actionSaidaUsoProprio);
     imprimirMenu->setIcon(iconImpressora);

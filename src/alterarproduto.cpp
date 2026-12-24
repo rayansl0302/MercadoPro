@@ -14,6 +14,8 @@
 #include "mainwindow.h"
 #include "QSqlQuery"
 #include <QMessageBox>
+#include <QDialogButtonBox>
+#include <QPushButton>
 #include <QDoubleValidator>
 #include "util/NfUtilidades.h"
 #include "util/codigobarrasutil.h"
@@ -61,6 +63,8 @@ AlterarProduto::AlterarProduto(QWidget *parent) :
     btnPromocao = new QPushButton(QStringLiteral("Promoção (de/por)..."), ui->groupBox->parentWidget());
     btnPromocao->setToolTip(QStringLiteral("Coloca este produto em promoção (de/por) ou encerra a promoção dele. Vale o preço da promoção até a data final."));
     connect(btnPromocao, &QPushButton::clicked, this, [this]() {
+        if (autorizarPreco && !autorizarPreco(QStringLiteral("Mudar a promoção de %1").arg(ui->Ledit_AltDesc->text())))
+            return;
         if (PromocoesDialog::promocaoDoProduto(idAlt.toLongLong(), this)) {
             // o preço do cadastro mudou: fecha para não regravar o preço antigo que está na tela
             emit produtoAlterado();
@@ -186,6 +190,7 @@ void AlterarProduto::TrazerInfo(const ProdutoDTO &produto)
 {
     barrasAlt = produto.codigoBarras;
     quantidadeOriginal = produto.quantidade;
+    precoOriginal = produto.preco;
 
     ui->Ledit_AltDesc->setText(produto.descricao);
     ui->Ledit_AltQuant->setText(portugues.toString(produto.quantidade, 'f', 2));
@@ -213,6 +218,29 @@ void AlterarProduto::TrazerInfo(const ProdutoDTO &produto)
     ui->Lbl_AltNCMDesc->setText(util->get_Descricao_NCM(produto.ncm));
 }
 
+void AlterarProduto::restringirAoPreco(std::function<bool(const QString &)> autorizar)
+{
+    autorizarPreco = std::move(autorizar);
+    setWindowTitle(QStringLiteral("Alterar preço"));
+
+    for (QLineEdit *campo : {ui->Ledit_AltBarras, ui->Ledit_AltDesc, ui->Ledit_AltQuant,
+                             ui->Ledit_AltPrecoFornecedor, ui->Ledit_AltPercentualLucro, ui->Ledit_AltNCM,
+                             ui->Ledit_AltAliquota, ui->Ledit_AltCSOSN, ui->Ledit_AltPIS, ui->Ledit_AltCEST})
+        campo->setReadOnly(true);
+    for (QWidget *w : {static_cast<QWidget *>(ui->CBox_AltUCom), static_cast<QWidget *>(ui->Check_AltNf),
+                       static_cast<QWidget *>(chSemEstoque), static_cast<QWidget *>(chUsoLoja),
+                       static_cast<QWidget *>(chBalanca), static_cast<QWidget *>(chRevenda)})
+        w->setEnabled(false);
+    ui->Btn_GerarCod->setVisible(false);
+
+    // o .ui fecha a janela no OK antes de salvar: aqui ela só fecha depois do PIN aceito
+    disconnect(ui->Btn_AltAceitar, &QDialogButtonBox::accepted, this, nullptr);
+    connect(ui->Btn_AltAceitar, &QDialogButtonBox::accepted, this, &AlterarProduto::on_Btn_AltAceitar_accepted);
+
+    ui->Ledit_AltPreco->setFocus();
+    ui->Ledit_AltPreco->selectAll();
+}
+
  void AlterarProduto::on_Btn_AltAceitar_accepted()
  {
      ProdutoDTO p;
@@ -235,6 +263,18 @@ void AlterarProduto::TrazerInfo(const ProdutoDTO &produto)
      p.aliquotaIcms = portugues.toDouble(ui->Ledit_AltAliquota->text());
      p.csosn = ui->Ledit_AltCSOSN->text();
      p.pis = ui->Ledit_AltPIS->text();
+
+     if (autorizarPreco) {
+         if (qAbs(p.preco - precoOriginal) < 0.005) {   // nada a salvar
+             accept();
+             return;
+         }
+         p.quantidade = quantidadeOriginal;   // o operador não mexe no estoque por aqui
+         if (!autorizarPreco(QStringLiteral("Alterar o preço de %1 de R$ %2 para R$ %3")
+                                 .arg(p.descricao, portugues.toString(precoOriginal, 'f', 2),
+                                      portugues.toString(p.preco, 'f', 2))))
+             return;
+     }
 
      auto res = produtoService->alterarVerificarCodigoBarras(p, barrasAlt, idAlt);
 
