@@ -47,6 +47,7 @@ public:
 
     // totais
     QList<VendasFormaDTO> vendasPorForma(qlonglong idCaixa);
+    QList<CartaoMaquinaDTO> cartaoPorMaquina(qlonglong idCaixa);
     QList<FechamentoFormaDTO> getFechamento(qlonglong idCaixa);
 
     // Quem praticou venda ou movimentação no caixa, por nome e quantidade de registros.

@@ -2,6 +2,10 @@
 #include "ui_fechamentocaixa.h"
 #include "relatoriocaixajanela.h"
 #include "services/relatoriocaixa_service.h"
+#include "services/maquinacartao_service.h"
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QVBoxLayout>
 #include <QMessageBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -104,6 +108,7 @@ FechamentoCaixa::FechamentoCaixa(QWidget *parent, qlonglong idCaixaAlvo, bool ob
         connect(ui->Ledit_Dinheiro, &QLineEdit::textChanged, this, &FechamentoCaixa::atualizarDeposito);
         atualizarDeposito();
     }
+    montarColunasMaquinas();
     recalcularDiferencas();
     ui->Ledit_Dinheiro->setFocus();
 }
@@ -111,6 +116,111 @@ FechamentoCaixa::FechamentoCaixa(QWidget *parent, qlonglong idCaixaAlvo, bool ob
 FechamentoCaixa::~FechamentoCaixa()
 {
     delete ui;
+}
+
+void FechamentoCaixa::montarColunasMaquinas()
+{
+    MaquinaCartao_service maquinaServ;
+    const QList<MaquinaCartaoDTO> todas = maquinaServ.listar(true);
+    const QList<CartaoMaquinaDTO> totais = caixaServ.cartaoPorMaquina(idCaixa);
+    auto esperado = [&](const QString &forma, qlonglong idMaquina) {
+        double v = 0;
+        for (const CartaoMaquinaDTO &c : totais)
+            if (c.formaPagamento == forma && c.idMaquina == idMaquina)
+                v += c.total;
+        return v;
+    };
+    const QStringList formas = {QStringLiteral("Crédito"), QStringLiteral("Débito")};
+
+    // colunas: máquinas ativas, inativas que venderam neste caixa e o que ficou sem máquina escolhida
+    QList<QPair<qlonglong, QString>> colunas;
+    for (const MaquinaCartaoDTO &m : todas)
+        if (m.ativa || esperado(formas[0], m.id) > 0.004 || esperado(formas[1], m.id) > 0.004)
+            colunas << qMakePair(m.id, m.nome);
+    if (colunas.size() < 2)
+        return;   // uma máquina só: o fechamento continua como antes
+    if (esperado(formas[0], 0) > 0.004 || esperado(formas[1], 0) > 0.004)
+        colunas << qMakePair(qlonglong(0), QStringLiteral("Sem máquina"));
+
+    auto *grupo = new QGroupBox(QStringLiteral("Cartão: conte o relatório de cada maquininha"), this);
+    auto *grade = new QGridLayout(grupo);
+    for (int c = 0; c < colunas.size(); ++c) {
+        auto *titulo = new QLabel(colunas[c].second, grupo);
+        titulo->setStyleSheet("font-weight: 700;");
+        grade->addWidget(titulo, 0, c + 1);
+    }
+    auto *val = new QDoubleValidator(0.0, 99999999.99, 2, this);
+    val->setLocale(portugues);
+    for (int f = 0; f < formas.size(); ++f) {
+        grade->addWidget(new QLabel(formas[f], grupo), f + 1, 0, Qt::AlignTop);
+        for (int c = 0; c < colunas.size(); ++c) {
+            CelulaMaquina cel;
+            cel.forma = formas[f];
+            cel.nomeMaquina = colunas[c].second;
+            cel.esperado = esperado(formas[f], colunas[c].first);
+            cel.contado = new QLineEdit(grupo);
+            cel.contado->setPlaceholderText(QStringLiteral("valor contado"));
+            cel.contado->setValidator(val);
+            cel.info = new QLabel(grupo);
+            auto *caixaCel = new QVBoxLayout;
+            caixaCel->addWidget(cel.contado);
+            caixaCel->addWidget(cel.info);
+            grade->addLayout(caixaCel, f + 1, c + 1);
+            celulas << cel;
+            connect(cel.contado, &QLineEdit::textChanged, this, [this]() { somarMaquinas(); });
+        }
+    }
+    const int pos = ui->verticalLayout->indexOf(ui->Lbl_Obs);
+    ui->verticalLayout->insertWidget(pos >= 0 ? pos : ui->verticalLayout->count(), grupo);
+
+    for (QLineEdit *total : {ui->Ledit_Credito, ui->Ledit_Debito}) {
+        total->setReadOnly(true);
+        total->setFocusPolicy(Qt::NoFocus);
+        total->setPlaceholderText(QStringLiteral("soma das máquinas"));
+    }
+    somarMaquinas();
+}
+
+void FechamentoCaixa::somarMaquinas()
+{
+    for (const QString &forma : {QStringLiteral("Crédito"), QStringLiteral("Débito")}) {
+        double soma = 0;
+        bool completo = true;
+        for (const CelulaMaquina &cel : celulas) {
+            if (cel.forma != forma)
+                continue;
+            bool ok = false;
+            const double v = portugues.toDouble(cel.contado->text(), &ok);
+            QString info = QStringLiteral("esperado ") + portugues.toString(cel.esperado, 'f', 2);
+            QString cor = QStringLiteral("color: rgb(100, 116, 139);");
+            if (ok) {
+                soma += v;
+                const double dif = v - cel.esperado;
+                info += QStringLiteral(" · diferença ") + portugues.toString(dif, 'f', 2);
+                cor = std::abs(dif) < 0.005 ? QStringLiteral("color: rgb(22, 101, 52);")
+                                            : QStringLiteral("color: rgb(185, 28, 28); font-weight: 700;");
+            } else {
+                completo = false;
+            }
+            cel.info->setText(info);
+            cel.info->setStyleSheet(cor);
+        }
+        QLineEdit *total = forma == QStringLiteral("Crédito") ? ui->Ledit_Credito : ui->Ledit_Debito;
+        // só soma quando todas as máquinas foram preenchidas, para não fechar com uma esquecida
+        total->setText(completo ? portugues.toString(soma, 'f', 2) : QString());
+    }
+}
+
+QString FechamentoCaixa::detalheMaquinas() const
+{
+    QStringList linhas;
+    for (const CelulaMaquina &cel : celulas) {
+        const double v = portugues.toDouble(cel.contado->text());
+        linhas << QStringLiteral("%1 %2: contado %3, esperado %4, diferença %5")
+                      .arg(cel.nomeMaquina, cel.forma, portugues.toString(v, 'f', 2),
+                           portugues.toString(cel.esperado, 'f', 2), portugues.toString(v - cel.esperado, 'f', 2));
+    }
+    return linhas.isEmpty() ? QString() : QStringLiteral("Por maquininha: ") + linhas.join(QStringLiteral("; "));
 }
 
 QMap<QString, double> FechamentoCaixa::valoresInformados() const
@@ -193,7 +303,8 @@ void FechamentoCaixa::on_Btn_Fechar_clicked()
         return;
 
     const auto r = caixaServ.fecharCaixa(idCaixa, ui->Ledit_Pin->text(), valoresInformados(),
-                                         ui->PTEdit_Obs->toPlainText(), dinheiroQueFica());
+                                         ui->PTEdit_Obs->toPlainText(), dinheiroQueFica(),
+                                         detalheMaquinas());
     if (!r.ok) {
         QMessageBox::warning(this, "Fechar caixa", r.msg);
         ui->Ledit_Pin->clear();

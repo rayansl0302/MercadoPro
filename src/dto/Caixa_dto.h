@@ -66,6 +66,13 @@ struct VendasFormaDTO {
     double total = 0;
 };
 
+// Quanto do cartão de um caixa passou em cada maquininha (0 = sem máquina escolhida).
+struct CartaoMaquinaDTO {
+    QString formaPagamento;
+    qlonglong idMaquina = 0;
+    double total = 0;
+};
+
 // Tudo que o fechamento e o relatório precisam sobre um caixa.
 struct ResumoCaixaDTO {
     CaixaDTO caixa;

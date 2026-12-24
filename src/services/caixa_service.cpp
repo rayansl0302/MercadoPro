@@ -394,6 +394,11 @@ Caixa_service::Resultado Caixa_service::registrarCancelamento(const VendasDTO &v
     return {true, "Cancelamento registrado no caixa.", id};
 }
 
+QList<CartaoMaquinaDTO> Caixa_service::cartaoPorMaquina(qlonglong idCaixa)
+{
+    return repo.cartaoPorMaquina(idCaixa);
+}
+
 ResumoCaixaDTO Caixa_service::resumo(qlonglong idCaixa)
 {
     cfg = confServ.carregarTudo();
@@ -484,7 +489,8 @@ QString Caixa_service::descricaoTolerancia() const
 
 Caixa_service::Resultado Caixa_service::fecharCaixa(qlonglong idCaixa, const QString &pin,
                                                     const QMap<QString, double> &informados,
-                                                    const QString &observacao, double dinheiroQueFica)
+                                                    const QString &observacao, double dinheiroQueFica,
+                                                    const QString &detalheMaquinas)
 {
     cfg = confServ.carregarTudo();
     const ResumoCaixaDTO r = resumo(idCaixa);
@@ -527,7 +533,10 @@ Caixa_service::Resultado Caixa_service::fecharCaixa(qlonglong idCaixa, const QSt
 
     QString erro;
     // quantidades usadas nas contas: se mudarem até o fim do fechamento, o repositório desfaz
-    if (!repo.fechar(idCaixa, observacao.trimmed(), formas, &erro, r.quantidadeVendas,
+    // a conferência por máquina vai junto da observação (depois de exigida a justificativa escrita)
+    const QString obsFinal = detalheMaquinas.isEmpty() ? observacao.trimmed()
+                                                       : (observacao.trimmed() + "\n" + detalheMaquinas).trimmed();
+    if (!repo.fechar(idCaixa, obsFinal, formas, &erro, r.quantidadeVendas,
                      int(r.movimentacoes.size() + r.cancelamentos.size())))
         return {false, "Não foi possível fechar o caixa: " + erro};
 

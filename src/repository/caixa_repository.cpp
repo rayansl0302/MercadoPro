@@ -524,6 +524,42 @@ QList<VendasFormaDTO> Caixa_repository::vendasPorForma(qlonglong idCaixa)
     return lista;
 }
 
+QList<CartaoMaquinaDTO> Caixa_repository::cartaoPorMaquina(qlonglong idCaixa)
+{
+    QList<CartaoMaquinaDTO> lista;
+    if (!DatabaseConnection_service::open())
+        return lista;
+    // as mesmas fontes do valor esperado: vendas de uma forma, partes das vendas mistas e recebimentos
+    // (recebimento de dívida manual não tem máquina: fica em "sem máquina")
+    QSqlQuery query(db);
+    query.prepare("SELECT forma_pagamento, COALESCE(id_maquina, 0), COALESCE(SUM(valor), 0) FROM ("
+                  "  SELECT forma_pagamento, id_maquina, valor_final AS valor FROM vendas2 "
+                  "  WHERE id_caixa = :id AND forma_pagamento <> 'Misto' "
+                  "  UNION ALL "
+                  "  SELECT p.forma_pagamento, p.id_maquina, p.valor FROM venda_pagamentos p "
+                  "  JOIN vendas2 v ON v.id = p.id_venda WHERE v.id_caixa = :id2 AND v.forma_pagamento = 'Misto' "
+                  "  UNION ALL "
+                  "  SELECT m.forma_pagamento, e.id_maquina, m.valor FROM movimentacoes_caixa m "
+                  "  LEFT JOIN entradas_vendas e ON e.id = m.id_entrada_venda "
+                  "  WHERE m.id_caixa = :id3 AND m.tipo = 'RECEBIMENTO'"
+                  ") x GROUP BY forma_pagamento, COALESCE(id_maquina, 0)");
+    query.bindValue(":id", idCaixa);
+    query.bindValue(":id2", idCaixa);
+    query.bindValue(":id3", idCaixa);
+    if (!query.exec()) {
+        qDebug() << "cartaoPorMaquina falhou:" << query.lastError().text();
+        return lista;
+    }
+    while (query.next()) {
+        CartaoMaquinaDTO c;
+        c.formaPagamento = query.value(0).toString();
+        c.idMaquina = query.value(1).toLongLong();
+        c.total = query.value(2).toDouble();
+        lista << c;
+    }
+    return lista;
+}
+
 QList<FechamentoFormaDTO> Caixa_repository::getFechamento(qlonglong idCaixa)
 {
     QList<FechamentoFormaDTO> lista;

@@ -64,6 +64,7 @@ public:
     Resultado registrarCancelamento(const VendasDTO &venda, const QString &motivo);
 
     // Fechamento
+    QList<CartaoMaquinaDTO> cartaoPorMaquina(qlonglong idCaixa);
     ResumoCaixaDTO resumo(qlonglong idCaixa);
     bool dentroDaTolerancia(double diferenca, double esperado) const;
     QString descricaoTolerancia() const;
@@ -71,7 +72,7 @@ public:
     // levado para depósito (movimentação "RECOLHIMENTO", que não entra na conta do esperado). -1 = fica tudo.
     Resultado fecharCaixa(qlonglong idCaixa, const QString &pin, const QMap<QString, double> &informados,
                           const QString &observacao,
-                          double dinheiroQueFica = -1);
+                          double dinheiroQueFica = -1, const QString &detalheMaquinas = QString());
 
     QList<MovimentacaoCaixaDTO> sangrias(const QDate &de, const QDate &ate) { return repo.listarSangrias(de, ate); }
     void listarHistorico(QSqlQueryModel *model, const QString &de = QString(), const QString &ate = QString());
