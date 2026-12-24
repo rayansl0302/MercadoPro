@@ -40,6 +40,10 @@
 #include <QResizeEvent>
 #include <QSettings>
 #include "infra/apppath_service.h"
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLineEdit>
 #include "inserircliente.h"
 #include "infojanelaprod.h"
 #include "../services/Produto_service.h"
@@ -819,6 +823,70 @@ void venda::recarregarPromocoesVenda()
     aplicarPromocaoVenda();
 }
 
+bool venda::pedirClienteDaPendencia()
+{
+    QDialog dlg(this);
+    dlg.setWindowTitle(QStringLiteral("Venda a prazo"));
+    auto *form = new QFormLayout(&dlg);
+    form->addRow(new QLabel(QStringLiteral("Quem está levando?"), &dlg));
+    auto *edtNome = new QLineEdit(&dlg);
+    auto *edtSobrenome = new QLineEdit(&dlg);
+    edtNome->setMinimumWidth(260);
+    form->addRow(QStringLiteral("Nome:"), edtNome);
+    form->addRow(QStringLiteral("Sobrenome:"), edtSobrenome);
+    auto *botoes = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
+    botoes->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Confirmar"));
+    botoes->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("Cancelar"));
+    form->addRow(botoes);
+    connect(botoes, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
+    connect(botoes, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+
+    while (dlg.exec() == QDialog::Accepted) {
+        const QString nome = edtNome->text().simplified();
+        const QString sobrenome = edtSobrenome->text().simplified();
+        if (nome.size() < 2 || sobrenome.size() < 2) {
+            QMessageBox::warning(this, "Venda a prazo", "Informe o nome e o sobrenome do cliente.");
+            continue;
+        }
+        const QString completo = nome + QLatin1Char(' ') + sobrenome;
+
+        auto procurar = [this, &completo]() {
+            for (const QString &item : cliServ.listarClientesParaCompleter()) {
+                const auto par = cliServ.extrairNomeId(item);
+                if (par.second > 1 && par.first.simplified().compare(completo, Qt::CaseInsensitive) == 0)
+                    return par.second;
+            }
+            return -1;
+        };
+
+        int id = procurar();   // já cadastrado: a pendência vai para o mesmo cliente
+        if (id < 0) {
+            ClienteDTO novo;
+            novo.nome = completo;
+            novo.ehPf = true;
+            novo.indIeDest = 0;
+            const auto r = cliServ.inserirCliente(novo);
+            if (!r.ok) {
+                QMessageBox::warning(this, "Venda a prazo", r.msg);
+                continue;
+            }
+            atualizarListaCliente();
+            id = procurar();
+        }
+        if (id < 0) {
+            QMessageBox::warning(this, "Venda a prazo", "Não foi possível identificar o cliente.");
+            continue;
+        }
+
+        idClienteAtual = id;
+        CLIENTE = cliServ.getClienteByID(id);
+        const QSignalBlocker bloqueio(ui->Ledit_Cliente);
+        ui->Ledit_Cliente->setText(QStringLiteral("%1 (ID: %2)").arg(CLIENTE.nome).arg(id));
+        return true;
+    }
+    return false;
+}
+
 // O cliente da venda é um cadastro de verdade (e não o cliente padrão do balcão).
 bool venda::clienteIdentificado()
 {
@@ -1022,6 +1090,10 @@ void venda::terminarPagamento()
     // (sucesso, cancelamento ou rascunho descartado) devolve a liberdade.
     Sessao_service::instancia()->definirVendaEmAndamento(true);
 
+    // a prazo precisa saber quem levou: sem cliente escolhido, pergunta antes de gravar
+    if (ui->CBox_FormaPagamento->currentText() == "Prazo" && !clienteIdentificado() && !pedirClienteDaPendencia())
+        return;
+
     QString troco          = ui->Lbl_Troco->text();
     QString recebido       = ui->Ledit_Recebido->text();
     QString forma          = ui->CBox_FormaPagamento->currentText();
@@ -1202,7 +1274,9 @@ void venda::terminarPagamento()
 
     vendaFinalizada = true;
     const QString totalVenda = ui->Lbl_Total->text();
-    const QString mensagem = QString("Venda realizada com sucesso. Total: R$ %1").arg(totalVenda);
+    const QString mensagem = forma == "Prazo"
+        ? QString("Venda pendente para %1. Total: R$ %2").arg(newVenda.clienteNome, totalVenda)
+        : QString("Venda realizada com sucesso. Total: R$ %1").arg(totalVenda);
     const int atrasoAviso = (waitDialog && waitDialog->isVisible()) ? 1600 : 0;
 
     descartarRascunho();

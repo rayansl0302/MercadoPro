@@ -62,6 +62,7 @@ struct VendaPrazoAbertaDTO {
     QString dataHora;
     double valorFinal = 0;
     double saldo = 0;
+    QString cliente;               // só na lista de vendas pendentes
 };
 
 struct DevedorDTO {

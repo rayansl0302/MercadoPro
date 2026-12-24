@@ -418,6 +418,7 @@ if(${QT_VERSION_MAJOR} GREATER_EQUAL 6)
         src/services/lote_service.h src/services/lote_service.cpp
         src/lotesprodutodialog.h src/lotesprodutodialog.cpp
         src/vencimentosjanela.h src/vencimentosjanela.cpp
+        src/vendaspendentesjanela.h src/vendaspendentesjanela.cpp
         src/contareceberdialogs.h src/contareceberdialogs.cpp
         src/extratoclientedialog.h src/extratoclientedialog.cpp
         src/contasreceberjanela.h src/contasreceberjanela.cpp

@@ -31,6 +31,7 @@ public:
 
     // ---- fiado do PDV
     QList<VendaPrazoAbertaDTO> listarVendasPrazoAbertas(qlonglong idCliente, qlonglong idEmpresa);
+    QList<VendaPrazoAbertaDTO> listarVendasPendentes(qlonglong idEmpresa);   // todos os clientes
     qlonglong inserirEntradaVenda(qlonglong idVenda, double valor, const QString &forma, const QString &dataHora,
                                   qlonglong idCaixa, qlonglong idOperadorSessao, QString *erro = nullptr);
     bool atualizarEstaPago(qlonglong idVenda, bool pago);

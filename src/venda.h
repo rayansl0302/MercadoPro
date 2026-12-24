@@ -115,6 +115,7 @@ private:
     // desconto para cliente cadastrado (CPF): aparece junto das promoções quando o cliente da venda não é o padrão
     DescontoCpf_service::Config cfgFidelidade;
     bool clienteIdentificado();
+    bool pedirClienteDaPendencia();   // venda a prazo sem cliente: pede nome e sobrenome
     bool fidelidadeMarcada() const;
     QSqlQueryModel *modeloProdutos = new QSqlQueryModel;
     QStandardItemModel *modeloSelecionados = new QStandardItemModel;

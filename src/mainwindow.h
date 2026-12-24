@@ -106,6 +106,7 @@ private slots:
     void saidaUsoProprio();
     void historicoSaidasUsoProprio();
     void vencimentosClicked();
+    void vendasPendentesClicked();
     void avisarVencimentosProximos();   // notificação ao entrar: produtos que vencem em até 15 dias (a tempo de fazer promoção)
     void maquinasCartaoClicked();
 

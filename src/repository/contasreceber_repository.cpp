@@ -300,6 +300,38 @@ QList<VendaPrazoAbertaDTO> ContasReceber_repository::listarVendasPrazoAbertas(ql
     return lista;
 }
 
+QList<VendaPrazoAbertaDTO> ContasReceber_repository::listarVendasPendentes(qlonglong idEmpresa)
+{
+    QList<VendaPrazoAbertaDTO> lista;
+    if (!DatabaseConnection_service::open())
+        return lista;
+    QString sql = QString("SELECT v.id, v.id_empresa, v.data_hora, v.valor_final, %1 AS saldo, v.cliente FROM vendas2 v "
+                          "WHERE v.forma_pagamento = 'Prazo' ").arg(kSaldoPrazo);
+    if (idEmpresa > 0)
+        sql += "AND v.id_empresa = :emp ";
+    sql += "ORDER BY v.data_hora, v.id";
+    QSqlQuery q(db);
+    q.prepare(sql);
+    if (idEmpresa > 0)
+        q.bindValue(":emp", idEmpresa);
+    if (!q.exec()) {
+        qDebug() << "listarVendasPendentes:" << q.lastError().text();
+        return lista;
+    }
+    while (q.next()) {
+        VendaPrazoAbertaDTO v;
+        v.idVenda = q.value(0).toLongLong();
+        v.idEmpresa = q.value(1).toLongLong();
+        v.dataHora = normalizaDataHora(q.value(2).toString());
+        v.valorFinal = q.value(3).toDouble();
+        v.saldo = q.value(4).toDouble();
+        v.cliente = q.value(5).toString();
+        if (v.saldo > 0.004)
+            lista.append(v);
+    }
+    return lista;
+}
+
 qlonglong ContasReceber_repository::inserirEntradaVenda(qlonglong idVenda, double valor, const QString &forma,
                                                         const QString &dataHora, qlonglong idCaixa,
                                                         qlonglong idOperadorSessao, QString *erro)
