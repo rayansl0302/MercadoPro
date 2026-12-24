@@ -234,7 +234,7 @@ void AlterarProduto::restringirAoPreco(std::function<bool(const QString &)> auto
     esconderCustos();
     setWindowTitle(QStringLiteral("Alterar preço"));
 
-    for (QLineEdit *campo : {ui->Ledit_AltBarras, ui->Ledit_AltDesc, ui->Ledit_AltQuant,
+    for (QLineEdit *campo : std::initializer_list<QLineEdit *>{ui->Ledit_AltBarras, ui->Ledit_AltDesc, ui->Ledit_AltQuant,
                              ui->Ledit_AltPrecoFornecedor, ui->Ledit_AltPercentualLucro, ui->Ledit_AltNCM,
                              ui->Ledit_AltAliquota, ui->Ledit_AltCSOSN, ui->Ledit_AltPIS, ui->Ledit_AltCEST})
         campo->setReadOnly(true);
