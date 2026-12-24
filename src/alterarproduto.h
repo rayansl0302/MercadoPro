@@ -57,6 +57,7 @@ protected:
     class QCheckBox *chRevenda = nullptr;
     class QLabel *lblPrecoComTaxa = nullptr;   // "preço de venda com a taxa da maquininha"
     void atualizarPrecoComTaxa();
+    void esconderCustos();   // preço de fornecedor e margem não aparecem para o operador
     void reorganizarAbaPrincipal();   // empilha aviso de taxa, caixas e botão abaixo do grupo Preços, sem sobrepor
     void showEvent(QShowEvent *e) override;
     void resizeEvent(QResizeEvent *e) override;

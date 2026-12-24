@@ -4,6 +4,7 @@
 #include <QLineEdit>
 #include <QHBoxLayout>
 #include <QDialogButtonBox>
+#include "services/sessao_service.h"
 
 InfoJanelaProd::InfoJanelaProd(QWidget *parent, QString id)
     : AlterarProduto(parent)
@@ -14,6 +15,8 @@ InfoJanelaProd::InfoJanelaProd(QWidget *parent, QString id)
     ProdutoDTO p = infoService.getProduto(id.toLongLong());
 
     TrazerInfo(p);
+    if (Sessao_service::instancia()->ativa() && !Sessao_service::instancia()->sessao().gerente)
+        esconderCustos();
 
     // Campos readonly
     if (chSemEstoque)

@@ -149,7 +149,8 @@ void AlterarProduto::reorganizarAbaPrincipal()
     ui->Ledit_AltDesc->parentWidget()->setGeometry(mg, 68, fw, 34);
     ui->CBox_AltUCom->setGeometry(mg, 114, 110, 34);
     ui->Ledit_AltQuant->parentWidget()->setGeometry(mg + 120, 114, fw - 120, 34);
-    ui->groupBox->setGeometry(mg, 160, fw, 190);
+    // sem fornecedor e margem (operador) sobra só o preço final: o grupo encolhe junto
+    ui->groupBox->setGeometry(mg, 160, fw, ui->Ledit_AltPrecoFornecedor->isHidden() ? 90 : 190);
     ui->Check_AltNf->setGeometry(mg, 20, fw, 24);
     ui->Ledit_AltNCM->parentWidget()->setGeometry(mg, 56, fw, 34);
     ui->Lbl_AltNCMDesc->setGeometry(mg, 94, fw, 34);
@@ -218,9 +219,19 @@ void AlterarProduto::TrazerInfo(const ProdutoDTO &produto)
     ui->Lbl_AltNCMDesc->setText(util->get_Descricao_NCM(produto.ncm));
 }
 
+void AlterarProduto::esconderCustos()
+{
+    // os valores continuam carregados nos campos (para salvar sem mudar), só não aparecem
+    for (QWidget *w : {static_cast<QWidget *>(ui->label_8), static_cast<QWidget *>(ui->Ledit_AltPrecoFornecedor),
+                       static_cast<QWidget *>(ui->label_9), static_cast<QWidget *>(ui->Ledit_AltPercentualLucro)})
+        w->setVisible(false);
+    reorganizarAbaPrincipal();
+}
+
 void AlterarProduto::restringirAoPreco(std::function<bool(const QString &)> autorizar)
 {
     autorizarPreco = std::move(autorizar);
+    esconderCustos();
     setWindowTitle(QStringLiteral("Alterar preço"));
 
     for (QLineEdit *campo : {ui->Ledit_AltBarras, ui->Ledit_AltDesc, ui->Ledit_AltQuant,
