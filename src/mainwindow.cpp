@@ -1532,7 +1532,7 @@ void MainWindow::sairSessaoClicked()
         QStringLiteral("Sair da conta de %1?\nO login será pedido de novo.%2")
             .arg(Sessao_service::instancia()->nomeOperador(),
                  Caixa_service().caixaAtual().aberto()
-                     ? QStringLiteral("\n\nO seu caixa continua aberto e pode ser fechado depois.")
+                     ? QStringLiteral("\n\nO caixa continua aberto: outra pessoa pode continuar nele ou fechar depois.")
                      : QString()),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (resp != QMessageBox::Yes)
@@ -1617,7 +1617,13 @@ void MainWindow::atualizarIndicadorCaixa()
                                       " border-radius: 8px; padding: 4px 8px;");
     } else if (caixa.aberto()) {
         lblCaixaStatus->setTextFormat(Qt::RichText);
-        lblCaixaStatus->setText(QString("  <span style='color:#16A34A'>&#9679;</span> Seu caixa: aberto · #%1  ").arg(caixa.id));
+        // caixa assumido de outra pessoa: mostra de quem é
+        const bool deOutro = Sessao_service::instancia()->ativa() &&
+                             Sessao_service::instancia()->idOperador() != caixa.idOperador;
+        lblCaixaStatus->setText(QString("  <span style='color:#16A34A'>&#9679;</span> %1: aberto · #%2  ")
+                                    .arg(deOutro ? QStringLiteral("Caixa de %1").arg(caixa.nomeOperador.toHtmlEscaped())
+                                                 : QStringLiteral("Seu caixa"))
+                                    .arg(caixa.id));
         lblCaixaStatus->setStyleSheet("background: white; color: rgb(21, 128, 61); border: 2px solid rgb(21, 128, 61);"
                                       " border-radius: 8px; padding: 4px 8px;");
     } else {
@@ -1638,8 +1644,11 @@ bool MainWindow::garantirCaixaAberto()
 void MainWindow::abrirCaixaClicked()
 {
     Caixa_service caixaServ;
-    if (caixaServ.caixaAtual().aberto()) {
-        QMessageBox::information(this, "Caixa", "Você já tem um caixa aberto.");
+    const CaixaDTO aberto = caixaServ.caixaAtual();
+    if (aberto.aberto()) {
+        QMessageBox::information(this, "Caixa",
+            QStringLiteral("Já existe um caixa aberto neste computador (#%1, de %2). Continue nele ou feche-o antes de abrir outro.")
+                .arg(aberto.id).arg(aberto.nomeOperador));
         return;
     }
     AberturaCaixa dlg(this);

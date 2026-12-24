@@ -882,7 +882,7 @@ void TestCaixaService::caixa_e_do_operador_logado_e_abre_sem_pin_novo()
     sess->encerrar("TROCA_OPERADOR");                         // sair não exige fechar o caixa
 
     QVERIFY(abrirSessaoDe(b, os));
-    QVERIFY(!cs.caixaAtual().aberto());                       // o caixa de A não é de B
+    QCOMPARE(cs.caixaAtual().id, ra.id);                      // B continua o caixa que A deixou aberto
     QVERIFY(!cs.abrirCaixa(a, QString(), 0, 0).ok);           // abrir o de outro continua pedindo PIN
     const auto rb = cs.abrirCaixa(b, QString(), 0, 0);
     QVERIFY2(rb.ok, qPrintable(rb.msg));

@@ -64,6 +64,8 @@ public:
     Resultado registrarCancelamento(const VendasDTO &venda, const QString &motivo);
 
     // Fechamento
+    // de quem é o PIN pedido no fechamento (quem assumiu o caixa de outra pessoa usa o próprio)
+    qlonglong quemConfirmaFechamento(const CaixaDTO &caixa);
     QList<CartaoMaquinaDTO> cartaoPorMaquina(qlonglong idCaixa);
     ResumoCaixaDTO resumo(qlonglong idCaixa);
     bool dentroDaTolerancia(double diferenca, double esperado) const;

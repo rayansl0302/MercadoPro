@@ -36,6 +36,8 @@ FechamentoCaixa::FechamentoCaixa(QWidget *parent, qlonglong idCaixaAlvo, bool ob
         return;
     }
 
+    if (caixaServ.quemConfirmaFechamento(caixa) != caixa.idOperador)
+        ui->Lbl_Pin->setText(QStringLiteral("Seu PIN (você assumiu este caixa):"));
     resumoAtual = caixaServ.resumo(idCaixa);
     ui->Lbl_Cabecalho->setText(QString("Caixa #%1 · %2 · aberto em %3 · terminal %4")
                                    .arg(caixa.id)

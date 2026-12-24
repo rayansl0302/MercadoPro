@@ -28,14 +28,25 @@ QString Caixa_service::terminalAtual()
 
 CaixaDTO Caixa_service::caixaAtual()
 {
-    // o caixa é de quem está logado: o de outro operador (aberto no mesmo computador) não atrapalha
+    // primeiro o caixa de quem está logado, se estiver neste computador
     Sessao_service *sessao = Sessao_service::instancia();
     if (sessao->ativa() && sessao->idOperador() > 0) {
         const CaixaDTO c = repo.getAbertoDoOperador(sessao->idOperador());
-        return (c.aberto() && c.terminal == terminalAtual()) ? c : CaixaDTO();
+        if (c.aberto() && c.terminal == terminalAtual())
+            return c;
     }
-    // sem sessão (ou PIN geral, que não é um operador): o caixa aberto mais recente deste terminal
+    // senão, continua o caixa que ficou aberto neste computador (troca de turno sem fechar): cada venda e
+    // movimentação grava quem estava logado
     return repo.getAbertoNoTerminal(terminalAtual());
+}
+
+qlonglong Caixa_service::quemConfirmaFechamento(const CaixaDTO &caixa)
+{
+    Sessao_service *sessao = Sessao_service::instancia();
+    if (sessao->ativa() && !sessao->pinGeral() && sessao->idOperador() > 0 &&
+        sessao->idOperador() != caixa.idOperador && caixa.terminal == terminalAtual())
+        return sessao->idOperador();   // quem assumiu o caixa fecha com o próprio PIN
+    return caixa.idOperador;
 }
 
 CaixaDTO Caixa_service::getCaixa(qlonglong id)
@@ -499,7 +510,8 @@ Caixa_service::Resultado Caixa_service::fecharCaixa(qlonglong idCaixa, const QSt
     if (!r.caixa.aberto())
         return {false, "Este caixa já está fechado."};
 
-    const auto pinOk = operadorServ.validarPin(r.caixa.idOperador, pin);
+    const qlonglong quemFecha = quemConfirmaFechamento(r.caixa);
+    const auto pinOk = operadorServ.validarPin(quemFecha, pin);
     if (!pinOk.ok)
         return {false, pinOk.msg};
 
@@ -534,8 +546,11 @@ Caixa_service::Resultado Caixa_service::fecharCaixa(qlonglong idCaixa, const QSt
     QString erro;
     // quantidades usadas nas contas: se mudarem até o fim do fechamento, o repositório desfaz
     // a conferência por máquina vai junto da observação (depois de exigida a justificativa escrita)
-    const QString obsFinal = detalheMaquinas.isEmpty() ? observacao.trimmed()
-                                                       : (observacao.trimmed() + "\n" + detalheMaquinas).trimmed();
+    QString obsFinal = detalheMaquinas.isEmpty() ? observacao.trimmed()
+                                                 : (observacao.trimmed() + "\n" + detalheMaquinas).trimmed();
+    if (quemFecha != r.caixa.idOperador)
+        obsFinal = (obsFinal + "\n" + QStringLiteral("Fechado por %1 (caixa aberto por %2).")
+                                          .arg(operadorServ.getPorId(quemFecha).nome, r.caixa.nomeOperador)).trimmed();
     if (!repo.fechar(idCaixa, obsFinal, formas, &erro, r.quantidadeVendas,
                      int(r.movimentacoes.size() + r.cancelamentos.size())))
         return {false, "Não foi possível fechar o caixa: " + erro};
