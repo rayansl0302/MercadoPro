@@ -281,7 +281,7 @@ QList<ClienteDTO> Cliente_repository::getListAllClientes(){
     }
 
     QSqlQuery query(db);
-    if(!query.exec("SELECT * FROM clientes")){
+    if(!query.exec("SELECT * FROM clientes ORDER BY id")){
         qDebug() << "Não executou query getListAllClientes";
         return lista;
     }

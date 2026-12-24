@@ -834,6 +834,23 @@ bool venda::pedirClienteDaPendencia()
     edtNome->setMinimumWidth(260);
     form->addRow(QStringLiteral("Nome:"), edtNome);
     form->addRow(QStringLiteral("Sobrenome:"), edtSobrenome);
+
+    // quem já tem cadastro aparece ao digitar o nome: escolher preenche os dois campos
+    QStringList cadastrados;
+    for (const QString &item : cliServ.listarClientesParaCompleter()) {
+        const auto par = cliServ.extrairNomeId(item);
+        if (par.second > 1)
+            cadastrados << par.first.simplified();
+    }
+    auto *sugestoes = new QCompleter(cadastrados, &dlg);
+    sugestoes->setCaseSensitivity(Qt::CaseInsensitive);
+    sugestoes->setFilterMode(Qt::MatchContains);
+    edtNome->setCompleter(sugestoes);
+    connect(sugestoes, QOverload<const QString &>::of(&QCompleter::activated), &dlg,
+            [edtNome, edtSobrenome](const QString &completo) {
+                edtNome->setText(completo.section(QLatin1Char(' '), 0, 0));
+                edtSobrenome->setText(completo.section(QLatin1Char(' '), 1));
+            }, Qt::QueuedConnection);
     auto *botoes = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     botoes->button(QDialogButtonBox::Ok)->setText(QStringLiteral("Confirmar"));
     botoes->button(QDialogButtonBox::Cancel)->setText(QStringLiteral("Cancelar"));
@@ -844,11 +861,7 @@ bool venda::pedirClienteDaPendencia()
     while (dlg.exec() == QDialog::Accepted) {
         const QString nome = edtNome->text().simplified();
         const QString sobrenome = edtSobrenome->text().simplified();
-        if (nome.size() < 2 || sobrenome.size() < 2) {
-            QMessageBox::warning(this, "Venda a prazo", "Informe o nome e o sobrenome do cliente.");
-            continue;
-        }
-        const QString completo = nome + QLatin1Char(' ') + sobrenome;
+        const QString completo = (nome + QLatin1Char(' ') + sobrenome).simplified();
 
         auto procurar = [this, &completo]() {
             for (const QString &item : cliServ.listarClientesParaCompleter()) {
@@ -860,6 +873,11 @@ bool venda::pedirClienteDaPendencia()
         };
 
         int id = procurar();   // já cadastrado: a pendência vai para o mesmo cliente
+        // cadastro novo precisa dos dois; quem já existe pode ter um nome só
+        if (id < 0 && (nome.size() < 2 || sobrenome.size() < 2)) {
+            QMessageBox::warning(this, "Venda a prazo", "Informe o nome e o sobrenome do cliente.");
+            continue;
+        }
         if (id < 0) {
             ClienteDTO novo;
             novo.nome = completo;
@@ -890,10 +908,7 @@ bool venda::pedirClienteDaPendencia()
 // O cliente da venda é um cadastro de verdade (e não o cliente padrão do balcão).
 bool venda::clienteIdentificado()
 {
-    if (idClienteAtual <= 0 || clientesComId.isEmpty())
-        return false;
-    const auto padrao = cliServ.extrairNomeId(clientesComId.first());
-    return idClienteAtual != padrao.second;
+    return idClienteAtual > 1;   // id 1 é o Consumidor (mesma regra da venda a prazo)
 }
 
 bool venda::fidelidadeMarcada() const
