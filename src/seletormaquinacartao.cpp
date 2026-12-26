@@ -2,6 +2,10 @@
 #include "services/maquinacartao_service.h"
 
 #include <QComboBox>
+#include <QDialog>
+#include <QLabel>
+#include <QPushButton>
+#include <QVBoxLayout>
 #include <QLocale>
 #include <QSettings>
 #include <QWidget>
@@ -50,6 +54,31 @@ qlonglong SeletorMaquinaCartao::idMaquina() const
     if (!temMaquinas() || combo_->currentIndex() < 0)
         return 0;
     return combo_->currentData().toLongLong();
+}
+
+bool SeletorMaquinaCartao::perguntar(QWidget *parent)
+{
+    if (maquinas_.size() < 2)
+        return true;
+
+    QDialog dlg(parent);
+    dlg.setWindowTitle(QStringLiteral("Maquininha"));
+    auto *lay = new QVBoxLayout(&dlg);
+    auto *titulo = new QLabel(QStringLiteral("Em qual máquina passou o cartão?"), &dlg);
+    titulo->setStyleSheet(QStringLiteral("font-size: 16px; font-weight: bold;"));
+    lay->addWidget(titulo);
+    for (int i = 0; i < maquinas_.size(); ++i) {
+        auto *botao = new QPushButton(maquinas_.at(i).nome, &dlg);
+        botao->setMinimumSize(320, 52);
+        botao->setAutoDefault(false);   // Enter sem escolher não decide por ninguém
+        QObject::connect(botao, &QPushButton::clicked, &dlg, [&dlg, i]() { dlg.done(i + 1); });
+        lay->addWidget(botao);
+    }
+    const int escolha = dlg.exec();   // Esc = 0 = cancelou
+    if (escolha <= 0)
+        return false;
+    combo_->setCurrentIndex(combo_->findData(maquinas_.at(escolha - 1).id));
+    return true;
 }
 
 double SeletorMaquinaCartao::taxaDaForma(const QString &forma, double taxaPadrao) const

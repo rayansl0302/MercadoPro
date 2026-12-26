@@ -275,6 +275,27 @@ export function criarApp({ pool, config }) {
     return { produto: { id: Number(x.id), descricao: x.descricao, codigoBarras: x.codigo_barras, unidade: x.un_comercial, precoKg: Math.round(comTaxa * 100) / 100, taxaMaquina: taxa } };
   });
 
+  // ---- preços de gôndola (/precos): rota ABERTA como a da balança; devolve só nome, unidade e o preço da prateleira
+  app.get('/api/publico/precos/busca', async (req) => {
+    limitarConsultas(req, 120);
+    const q = z.object({ q: z.string().trim().min(2).max(60) }).parse(req.query ?? {});
+    const l = await pool.query('SELECT id FROM painel.lojas WHERE ativa ORDER BY id LIMIT 1');
+    if (!l.rowCount) throw new ErroHttp(404, 'Nenhuma loja cadastrada.');
+    const r = await pool.query(
+      `SELECT id, descricao, un_comercial, preco FROM espelho.produtos
+       WHERE loja_id = $1 AND preco > 0
+         AND (codigo_barras = $2 OR painel.sem_acento(descricao) ILIKE '%' || painel.sem_acento($2) || '%')
+       ORDER BY descricao LIMIT 30`,
+      [l.rows[0].id, q.q],
+    );
+    const mq = await pool.query(
+      `SELECT coalesce(max(greatest(coalesce(taxa_debito, 0), coalesce(taxa_credito, 0))), 0) AS taxa
+       FROM espelho.maquinas_cartao WHERE loja_id = $1 AND ativa`, [l.rows[0].id]);
+    const taxa = Number(mq.rows[0].taxa ?? 0);
+    const comTaxa = (base) => Math.round((taxa > 0 && taxa < 100 ? base / (1 - taxa / 100) : base) * 100) / 100;
+    return { produtos: r.rows.map((x) => ({ id: Number(x.id), descricao: x.descricao, unidade: x.un_comercial, preco: comTaxa(Number(x.preco)) })) };
+  });
+
   // ---- pedidos online da pizzaria (/pizza): rota ABERTA de propósito (o cliente não tem login). O cardápio só devolve o que o
   // cliente precisa ver; o pedido é revalidado e recalculado no servidor; o status só é consultado pelo código sorteado do pedido.
   // a loja vem do endereço da página (/pizza/<slug> -> ?loja=<slug>); sem isso, vale a primeira loja ativa (endereço antigo /pizza)

@@ -1109,6 +1109,11 @@ void venda::terminarPagamento()
     if (ui->CBox_FormaPagamento->currentText() == "Prazo" && !clienteIdentificado() && !pedirClienteDaPendencia())
         return;
 
+    // cartão com mais de uma maquininha: confirma em qual passou (no pagamento dividido a escolha é na divisão)
+    const QString formaCartao = ui->CBox_FormaPagamento->currentText();
+    if (divididos.isEmpty() && (formaCartao == "Crédito" || formaCartao == "Débito") && !seletorMaquina->perguntar(this))
+        return;
+
     QString troco          = ui->Lbl_Troco->text();
     QString recebido       = ui->Ledit_Recebido->text();
     QString forma          = ui->CBox_FormaPagamento->currentText();

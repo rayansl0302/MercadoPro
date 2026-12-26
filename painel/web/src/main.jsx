@@ -7,6 +7,7 @@ import { Agrupada, Caixas, ContasPagar, Devedores, Estoque, MaisVendidos, Fiscal
 import { useDados } from './ui.jsx';
 import { CampoSenha, TrocarSenha, Usuarios } from './conta.jsx';
 import { Balanca } from './balanca.jsx';
+import { Precos } from './precos.jsx';
 import { Metas } from './metas.jsx';
 import { Orcamento } from './orcamento.jsx';
 import { Revenda } from './revenda.jsx';
@@ -159,6 +160,7 @@ function App() {
 
 // /balanca é aberta (sem login): não passa pelo painel autenticado
 const ehBalanca = () => window.location.pathname.replace(/[/]+$/, '') === '/balanca';
+const ehPrecos = () => window.location.pathname.replace(/[/]+$/, '') === '/precos';
 const ehValidade = () => window.location.pathname.replace(/[/]+$/, '') === '/validade';
 const ehPizza = () => /^\/pizza(\/[a-z0-9-]+)?$/i.test(window.location.pathname.replace(/[/]+$/, ''));
 function BalancaAberta() {
@@ -170,4 +172,4 @@ function BalancaAberta() {
   );
 }
 
-createRoot(document.getElementById('raiz')).render(ehBalanca() ? <BalancaAberta /> : ehValidade() ? <Validade /> : ehPizza() ? <Pedido /> : <App />);
+createRoot(document.getElementById('raiz')).render(ehBalanca() ? <BalancaAberta /> : ehPrecos() ? <Precos /> : ehValidade() ? <Validade /> : ehPizza() ? <Pedido /> : <App />);

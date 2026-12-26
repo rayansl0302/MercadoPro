@@ -25,6 +25,8 @@ public:
     double taxaDaForma(const QString &forma, double taxaPadrao) const;
     // 0 = sem máquina (nenhuma cadastrada)
     qlonglong idMaquina() const;
+    // com 2 ou mais máquinas, pergunta em qual o cartão passou (nenhuma vem marcada). false = cancelou
+    bool perguntar(QWidget *parent);
 
 signals:
     void escolhaMudou();

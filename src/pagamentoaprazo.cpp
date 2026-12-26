@@ -40,6 +40,10 @@ void pagamentoAPrazo::terminarPagamento()
     }
     QSqlQuery query;
 
+    const QString formaCartao = ui->CBox_FormaPagamento->currentText();
+    if ((formaCartao == "Crédito" || formaCartao == "Débito") && !seletorMaquina->perguntar(this))
+        return;
+
     QString troco = ui->Lbl_Troco->text();
     QString recebido = ui->Ledit_Recebido->text();
     QString forma_pagamento = ui->CBox_FormaPagamento->currentText();

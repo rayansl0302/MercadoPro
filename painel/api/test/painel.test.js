@@ -587,6 +587,19 @@ describe('produto para a etiqueta de balança', () => {
   });
 });
 
+describe('preços de gôndola', () => {
+  it('busca qualquer produto por nome ou código, sem login, com o preço da prateleira', async () => {
+    await carregarDados();
+    await pool.query(
+      `INSERT INTO espelho.produtos (loja_id, id, descricao, quantidade, preco, codigo_barras, un_comercial) VALUES
+         ($1, 95, 'BROÃO DE MILHO 350G', '5', '8.12', '7777', 'UN')`, [loja.id]);
+    const porNome = (await app.inject({ method: 'GET', url: '/api/publico/precos/busca?q=broao' })).json();
+    expect(porNome.produtos).toEqual([{ id: 95, descricao: 'BROÃO DE MILHO 350G', unidade: 'UN', preco: 8.12 }]);
+    const porCodigo = (await app.inject({ method: 'GET', url: '/api/publico/precos/busca?q=7777' })).json();
+    expect(porCodigo.produtos.map((x) => x.id)).toEqual([95]);
+  });
+});
+
 describe('ranking de mais vendidos', () => {
   it('ordena por quantidade ou valor, em qualquer período', async () => {
     await carregarDados();
