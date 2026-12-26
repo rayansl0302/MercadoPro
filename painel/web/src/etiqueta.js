@@ -144,3 +144,47 @@ export function desenharEtiquetaValidade(dados, alturaPx = 240, canvas = documen
   ctx.drawImage(barras, Math.round((LARGURA_PX - bw) / 2), yBarras, bw, bh);
   return canvas;
 }
+
+// Etiqueta de preço da gôndola: só o nome do produto e o preço, o maior que couber.
+// dados: { nome, preco (reais), unidade }
+export function desenharEtiquetaPreco(dados, alturaPx = 240, canvas = document.createElement('canvas')) {
+  canvas.width = LARGURA_PX;
+  canvas.height = alturaPx;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, LARGURA_PX, alturaPx);
+  ctx.fillStyle = '#000';
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'center';
+  const meio = LARGURA_PX / 2;
+  const util = LARGURA_PX - 20;
+
+  // nome: letra menor se não couber em 3 linhas
+  const nome = String(dados.nome).toUpperCase();
+  let letra = 34;
+  let linhas;
+  for (;;) {
+    ctx.font = `bold ${letra}px ${FONTE}`;
+    linhas = quebrarTexto(ctx, nome, util, 3);
+    if (letra <= 22 || !linhas.some((l) => l.endsWith('…'))) break;
+    letra -= 2;
+  }
+  let y = 10;
+  for (const linha of linhas) { ctx.fillText(linha, meio, y); y += letra + 4; }
+
+  // preço no espaço que sobra
+  const preco = `R$ ${Number(dados.preco).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const unidade = String(dados.unidade || 'un').toLowerCase();
+  const livre = alturaPx - y - 8;
+  let tamanho = Math.min(96, livre);
+  ctx.font = `bold ${tamanho}px ${FONTE}`;
+  while (tamanho > 28 && ctx.measureText(preco).width > util - 50) { tamanho -= 2; ctx.font = `bold ${tamanho}px ${FONTE}`; }
+  const larguraPreco = ctx.measureText(preco).width;
+  const yPreco = y + Math.max(0, (livre - tamanho) / 2);
+  ctx.textAlign = 'left';
+  const x = Math.round((LARGURA_PX - larguraPreco - 44) / 2);
+  ctx.fillText(preco, x, yPreco);
+  ctx.font = `bold 22px ${FONTE}`;
+  ctx.fillText(unidade, x + larguraPreco + 8, yPreco + tamanho - 24);
+  return canvas;
+}
