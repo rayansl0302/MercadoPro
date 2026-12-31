@@ -45,6 +45,8 @@ private:
     double dinheiroQueFica() const;
     QLineEdit *ledFica = nullptr;
     QLabel *lblDeposito = nullptr;
+    QLabel *lblTotalContado = nullptr;
+    QLabel *lblTotalResultado = nullptr;
 
     // com duas ou mais maquininhas: uma coluna por máquina em Crédito e Débito; o "Contado" vira a soma
     struct CelulaMaquina {

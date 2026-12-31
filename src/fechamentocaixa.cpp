@@ -56,19 +56,7 @@ FechamentoCaixa::FechamentoCaixa(QWidget *parent, qlonglong idCaixaAlvo, bool ob
         aviso += "\nAtenção: há valores em formas que não entram na conferência (" + itens.join("; ") + ").";
     }
     {
-        // a conta do dinheiro esperado, para o operador ver que as sangrias já foram descontadas
-        double vendasDinheiro = 0;
-        for (const VendasFormaDTO &v : resumoAtual.vendasPorForma)
-            if (v.formaPagamento == "Dinheiro")
-                vendasDinheiro += v.total;
-        const double receb = resumoAtual.recebimentosPorForma.value("Dinheiro", 0.0);
         auto r = [&](double v) { return portugues.toString(v, 'f', 2); };
-        aviso += "\nDinheiro esperado: troco inicial " + r(resumoAtual.caixa.trocoInicial) +
-                 " + vendas " + r(vendasDinheiro) +
-                 (receb > 0.004 ? " + recebimentos " + r(receb) : QString()) +
-                 (resumoAtual.suprimentosPorForma.value("Dinheiro") > 0.004 ? " + suprimentos " + r(resumoAtual.suprimentosPorForma.value("Dinheiro")) : QString()) +
-                 " − sangrias " + r(resumoAtual.sangriasPorForma.value("Dinheiro")) +
-                 " = " + r(resumoAtual.esperadoPorForma.value("Dinheiro", 0.0)) + ".";
         for (auto it = resumoAtual.sangriasPorForma.constBegin(); it != resumoAtual.sangriasPorForma.constEnd(); ++it)
             if (it.key() != "Dinheiro" && it.value() > 0.004)
                 aviso += "\nSangria em " + it.key() + ": − " + r(it.value()) + " (só registrada: não altera o esperado em " + it.key() + ").";
@@ -111,6 +99,53 @@ FechamentoCaixa::FechamentoCaixa(QWidget *parent, qlonglong idCaixaAlvo, bool ob
         connect(ledFica, &QLineEdit::textChanged, this, &FechamentoCaixa::atualizarDeposito);
         connect(ui->Ledit_Dinheiro, &QLineEdit::textChanged, this, &FechamentoCaixa::atualizarDeposito);
         atualizarDeposito();
+    }
+    // a conta do dinheiro esperado, uma parcela por linha, logo acima da conferência
+    {
+        double vendasDinheiro = 0;
+        for (const VendasFormaDTO &v : resumoAtual.vendasPorForma)
+            if (v.formaPagamento == "Dinheiro")
+                vendasDinheiro += v.total;
+        const double esperado = resumoAtual.esperadoPorForma.value("Dinheiro", 0.0);
+        QString html = QStringLiteral("<b>Como se chega no dinheiro esperado na gaveta</b><table cellpadding='2'>");
+        auto parcela = [&](const QString &sinal, const QString &nome, double v) {
+            html += QStringLiteral("<tr><td>%1</td><td>%2&nbsp;&nbsp;&nbsp;</td><td align='right'>%3</td></tr>")
+                        .arg(sinal, nome, portugues.toString(v, 'f', 2));
+        };
+        parcela(QString(), QStringLiteral("Troco que tinha na abertura"), resumoAtual.caixa.trocoInicial);
+        parcela(QStringLiteral("+"), QStringLiteral("Vendas em dinheiro"), vendasDinheiro);
+        if (resumoAtual.recebimentosPorForma.value("Dinheiro") > 0.004)
+            parcela(QStringLiteral("+"), QStringLiteral("Recebimentos em dinheiro"), resumoAtual.recebimentosPorForma.value("Dinheiro"));
+        if (resumoAtual.suprimentosPorForma.value("Dinheiro") > 0.004)
+            parcela(QStringLiteral("+"), QStringLiteral("Suprimentos"), resumoAtual.suprimentosPorForma.value("Dinheiro"));
+        parcela(QStringLiteral("−"), QStringLiteral("Sangrias em dinheiro"), resumoAtual.sangriasPorForma.value("Dinheiro"));
+        parcela(QStringLiteral("="), QStringLiteral("<b>Deve ter na gaveta</b>"), esperado);
+        html += QStringLiteral("</table>");
+        if (esperado < -0.004)
+            html += QStringLiteral("<p style='color:#b91c1c'><b>ATENÇÃO: o esperado está negativo.</b> As sangrias passaram do "
+                                  "dinheiro que entrou. Confira se alguma foi lançada duas vezes, se era Pix lançado como "
+                                  "Dinheiro, ou se o troco da abertura era maior.</p>");
+        auto *quadro = new QLabel(html, this);
+        quadro->setTextFormat(Qt::RichText);
+        quadro->setWordWrap(true);
+        ui->verticalLayout->insertWidget(ui->verticalLayout->indexOf(ui->gridFormas), quadro);
+    }
+    // linha de total das formas
+    {
+        ui->Lbl_HDif->setText(QStringLiteral("Resultado"));
+        double total = 0;
+        for (const QString &forma : Caixa_service::FormasCaixa)
+            total += resumoAtual.esperadoPorForma.value(forma, 0.0);
+        auto *nome = new QLabel(QStringLiteral("TOTAL"), this);
+        auto *esp = new QLabel(portugues.toString(total, 'f', 2), this);
+        lblTotalContado = new QLabel(this);
+        lblTotalResultado = new QLabel(this);
+        for (QLabel *l : {nome, esp, lblTotalContado})
+            l->setStyleSheet("font-weight: 700;");
+        ui->gridFormas->addWidget(nome, 6, 0);
+        ui->gridFormas->addWidget(esp, 6, 1);
+        ui->gridFormas->addWidget(lblTotalContado, 6, 2);
+        ui->gridFormas->addWidget(lblTotalResultado, 6, 3);
     }
     montarColunasMaquinas();
     recalcularDiferencas();
@@ -256,7 +291,8 @@ void FechamentoCaixa::somarMaquinas()
             if (ok) {
                 soma += v;
                 const double dif = v - cel.esperado;
-                info += QStringLiteral(" · diferença ") + portugues.toString(dif, 'f', 2);
+                info += std::abs(dif) < 0.005 ? QStringLiteral(" · confere")
+                        : (dif > 0 ? QStringLiteral(" · sobrando ") : QStringLiteral(" · faltando ")) + portugues.toString(std::abs(dif), 'f', 2);
                 cor = std::abs(dif) < 0.005 ? QStringLiteral("color: rgb(22, 101, 52);")
                                             : QStringLiteral("color: rgb(185, 28, 28); font-weight: 700;");
             } else {
@@ -296,28 +332,52 @@ QMap<QString, double> FechamentoCaixa::valoresInformados() const
 
 void FechamentoCaixa::recalcularDiferencas()
 {
+    double totalContado = 0, totalEsperado = 0;
+    bool completo = true;
+    // "Sobrando 5,00" / "Faltando 5,00" / "Confere": um número solto com sinal confundia
+    auto escrever = [&](QLabel *lbl, double dif, bool fora) {
+        if (std::abs(dif) < 0.005) {
+            lbl->setText(QStringLiteral("Confere"));
+            lbl->setStyleSheet("color: rgb(22, 101, 52); font-weight: 700;");
+            return;
+        }
+        lbl->setText((dif > 0 ? QStringLiteral("Sobrando ") : QStringLiteral("Faltando "))
+                     + portugues.toString(std::abs(dif), 'f', 2));
+        lbl->setStyleSheet(fora ? "color: rgb(185, 28, 28); font-weight: 700;" : "color: rgb(161, 98, 7);");
+    };
     auto pintar = [&](QLabel *lbl, const QString &forma, const QString &texto) {
         bool ok = false;
         const double informado = portugues.toDouble(texto, &ok);
+        const double esperado = resumoAtual.esperadoPorForma.value(forma, 0.0);
+        totalEsperado += esperado;
         if (texto.trimmed().isEmpty() || !ok) {
+            completo = false;
             lbl->setText("—");
             lbl->setStyleSheet("color: rgb(100, 116, 139);");
             return;
         }
-        const double esperado = resumoAtual.esperadoPorForma.value(forma, 0.0);
-        const double dif = ok ? informado - esperado : 0;
-        lbl->setText(portugues.toString(dif, 'f', 2));
-        const bool fora = ok && !caixaServ.dentroDaTolerancia(dif, esperado);
-        lbl->setStyleSheet(std::abs(dif) < 0.005
-                               ? "color: rgb(22, 101, 52);"
-                               : (fora ? "color: rgb(185, 28, 28); font-weight: 700;"
-                                       : "color: rgb(161, 98, 7);"));
+        totalContado += informado;
+        const double dif = informado - esperado;
+        escrever(lbl, dif, !caixaServ.dentroDaTolerancia(dif, esperado));
     };
     pintar(ui->Lbl_DifDinheiro, "Dinheiro", ui->Ledit_Dinheiro->text());
     pintar(ui->Lbl_DifCredito, "Crédito", ui->Ledit_Credito->text());
     pintar(ui->Lbl_DifDebito, "Débito", ui->Ledit_Debito->text());
     pintar(ui->Lbl_DifPix, "Pix", ui->Ledit_Pix->text());
     pintar(ui->Lbl_DifVoucher, "Ticket Alimentação", ui->Ledit_Voucher->text());
+
+    if (!lblTotalContado)
+        return;
+    // o total só aparece com tudo preenchido, para não mostrar uma falta que é só campo em branco
+    if (!completo) {
+        lblTotalContado->setText(QStringLiteral("preencha todos"));
+        lblTotalResultado->setText("—");
+        lblTotalResultado->setStyleSheet("color: rgb(100, 116, 139);");
+        return;
+    }
+    lblTotalContado->setText(portugues.toString(totalContado, 'f', 2));
+    const double dif = totalContado - totalEsperado;
+    escrever(lblTotalResultado, dif, !caixaServ.dentroDaTolerancia(dif, totalEsperado));
 }
 
 double FechamentoCaixa::dinheiroQueFica() const
