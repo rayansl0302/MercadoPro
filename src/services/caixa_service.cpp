@@ -5,7 +5,7 @@
 #include <QDateTime>
 #include <cmath>
 
-const QStringList Caixa_service::FormasCaixa = {"Dinheiro", "Crédito", "Débito", "Pix"};
+const QStringList Caixa_service::FormasCaixa = {"Dinheiro", "Crédito", "Débito", "Pix", "Ticket Alimentação"};
 
 namespace {
 double arredondar2(double v)

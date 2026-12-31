@@ -59,6 +59,7 @@ void TestCaixaService::fechar_acima_da_tolerancia_exige_justificativa()
     informados["Crédito"] = 0;
     informados["Débito"] = 0;
     informados["Pix"] = 0;
+    informados["Ticket Alimentação"] = 0;
 
     const auto semObs = cs.fecharCaixa(caixa.id, "1234", informados, "");
     QVERIFY(!semObs.ok);
@@ -71,7 +72,7 @@ void TestCaixaService::fechar_acima_da_tolerancia_exige_justificativa()
 
 namespace {
 
-const QStringList kFormas = {"Dinheiro", "Crédito", "Débito", "Pix"};
+const QStringList kFormas = {"Dinheiro", "Crédito", "Débito", "Pix", "Ticket Alimentação"};
 
 qlonglong novoOperador(const QString &prefixo, const QString &pin = "1234")
 {

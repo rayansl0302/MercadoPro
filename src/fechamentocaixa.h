@@ -56,6 +56,7 @@ private:
     };
     QList<CelulaMaquina> celulas;
     void montarColunasMaquinas();
+    void organizarEmColunas();
     void somarMaquinas();
     QString detalheMaquinas() const;
 };

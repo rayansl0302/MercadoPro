@@ -22,7 +22,7 @@ public:
         qlonglong id = 0;
     };
 
-    static const QStringList FormasCaixa;   // Dinheiro, Crédito, Débito, Pix
+    static const QStringList FormasCaixa;   // Dinheiro, Crédito, Débito, Pix, Ticket Alimentação (voucher)
     static QString terminalAtual();
 
     explicit Caixa_service(QObject *parent = nullptr);

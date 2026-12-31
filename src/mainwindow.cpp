@@ -11,6 +11,7 @@
 #include "customdelegate.h"
 #include "alterarproduto.h"
 #include "vendaspendentesjanela.h"
+#include "listacomprasjanela.h"
 #include "QItemSelectionModel"
 #include <qsqltablemodel.h>
 #include <QPrintDialog>
@@ -695,6 +696,7 @@ void MainWindow::montarMenuInicial()
     m->adicionarBotao("map-pin", "Entrega", "Pedido de entrega com preços de entrega", [this]() { abrirPedidoEntrega(); });
     m->adicionarBotao("clipboard-list", "Saída de estoque", "Tirar produto do estoque com motivo (consumo, quebra, vencido...)", [this]() { historicoSaidasUsoProprio(); });
     m->adicionarBotao("clipboard-list", "Vendas pendentes", "Vendas a prazo: confirmar quando o cliente pagar", [this]() { vendasPendentesClicked(); });
+    m->adicionarBotao("clipboard-list", "Lista de compras", "Escolher os itens e imprimir a lista na térmica", [this]() { ListaComprasJanela(this).exec(); });
     m->adicionarBotao("triangle-alert", "Vencimentos", "Produtos vencidos ou perto de vencer, por lote", [this]() { vencimentosClicked(); });
 
     if (!gerente)
@@ -1168,6 +1170,7 @@ void MainWindow::montarMenuCaixa()
                                 [this]() { exportarEtiquetasPreco(); });
     // Vendas > Promoções: as de produto (de/por, mudam o preço) e as de venda (desconto marcado no fim da venda)
     ui->menuVendas->addAction(QStringLiteral("Vendas pendentes..."), this, [this]() { vendasPendentesClicked(); });
+    ui->menuVendas->addAction(QStringLiteral("Lista de compras..."), this, [this]() { ListaComprasJanela(this).exec(); });
     QMenu *menuPromocoes = ui->menuVendas->addMenu(QStringLiteral("Promoções"));
     menuPromocoes->addAction(QStringLiteral("Produtos em promoção (de/por): gôndola e Instagram..."), this, [this]() {
         if (!exigirGerente(QStringLiteral("As promoções (mudam o preço dos produtos)")))

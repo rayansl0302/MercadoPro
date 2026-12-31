@@ -8,6 +8,7 @@
 #include <QVBoxLayout>
 #include <QMessageBox>
 #include <QHBoxLayout>
+#include <QScrollArea>
 #include <QLabel>
 #include <QLineEdit>
 #include <QDoubleValidator>
@@ -89,6 +90,7 @@ FechamentoCaixa::FechamentoCaixa(QWidget *parent, qlonglong idCaixaAlvo, bool ob
     aplicarEsperado(ui->Lbl_EspCredito, ui->Ledit_Credito, "Crédito");
     aplicarEsperado(ui->Lbl_EspDebito, ui->Ledit_Debito, "Débito");
     aplicarEsperado(ui->Lbl_EspPix, ui->Ledit_Pix, "Pix");
+    aplicarEsperado(ui->Lbl_EspVoucher, ui->Ledit_Voucher, "Ticket Alimentação");
     // quanto do dinheiro contado fica na gaveta para o próximo caixa; o resto é levado para depósito
     {
         auto *linha = new QHBoxLayout;
@@ -112,12 +114,68 @@ FechamentoCaixa::FechamentoCaixa(QWidget *parent, qlonglong idCaixaAlvo, bool ob
     }
     montarColunasMaquinas();
     recalcularDiferencas();
+    organizarEmColunas();
     ui->Ledit_Dinheiro->setFocus();
 }
 
 FechamentoCaixa::~FechamentoCaixa()
 {
     delete ui;
+}
+
+// Tela cheia em duas colunas, com rolagem: em monitor baixo os botões ficavam para fora da tela.
+// Os botões ficam fora da rolagem, sempre visíveis no rodapé.
+void FechamentoCaixa::organizarEmColunas()
+{
+    QVBoxLayout *principal = ui->verticalLayout;
+    auto *conteudo = new QWidget;
+    auto *colunas = new QHBoxLayout(conteudo);
+    auto *esquerda = new QVBoxLayout;
+    auto *direita = new QVBoxLayout;
+    colunas->addLayout(esquerda, 1);
+    colunas->addSpacing(24);
+    colunas->addLayout(direita, 1);
+
+    QList<QLayoutItem *> itens;
+    while (principal->count() > 0)
+        itens << principal->takeAt(0);
+
+    QVBoxLayout *destino = esquerda;
+    for (QLayoutItem *item : itens) {
+        QWidget *w = item->widget();
+        QLayout *l = item->layout();
+        if (w == ui->Lbl_Titulo || w == ui->Lbl_Cabecalho) {
+            principal->addWidget(w);
+            delete item;
+        } else if (l == ui->hlBotoes) {
+            continue;   // entra depois da rolagem
+        } else {
+            if (w == ui->Lbl_Obs)
+                destino = direita;
+            if (w) {
+                destino->addWidget(w);
+                delete item;
+            } else if (l) {
+                l->setParent(nullptr);
+                destino->addLayout(l);
+            } else {
+                destino->addItem(item);
+            }
+        }
+    }
+    esquerda->addStretch();
+    direita->addStretch();
+
+    auto *rolagem = new QScrollArea(this);
+    rolagem->setWidgetResizable(true);
+    rolagem->setFrameShape(QFrame::NoFrame);
+    rolagem->setWidget(conteudo);
+    principal->addWidget(rolagem, 1);
+    ui->hlBotoes->setParent(nullptr);
+    principal->addLayout(ui->hlBotoes);
+
+    setWindowFlag(Qt::WindowMaximizeButtonHint, true);
+    setWindowState(windowState() | Qt::WindowMaximized);
 }
 
 void FechamentoCaixa::montarColunasMaquinas()
@@ -232,6 +290,7 @@ QMap<QString, double> FechamentoCaixa::valoresInformados() const
     m["Crédito"] = portugues.toDouble(ui->Ledit_Credito->text());
     m["Débito"] = portugues.toDouble(ui->Ledit_Debito->text());
     m["Pix"] = portugues.toDouble(ui->Ledit_Pix->text());
+    m["Ticket Alimentação"] = portugues.toDouble(ui->Ledit_Voucher->text());
     return m;
 }
 
@@ -258,6 +317,7 @@ void FechamentoCaixa::recalcularDiferencas()
     pintar(ui->Lbl_DifCredito, "Crédito", ui->Ledit_Credito->text());
     pintar(ui->Lbl_DifDebito, "Débito", ui->Ledit_Debito->text());
     pintar(ui->Lbl_DifPix, "Pix", ui->Ledit_Pix->text());
+    pintar(ui->Lbl_DifVoucher, "Ticket Alimentação", ui->Ledit_Voucher->text());
 }
 
 double FechamentoCaixa::dinheiroQueFica() const
@@ -287,12 +347,13 @@ void FechamentoCaixa::on_Btn_Fechar_clicked()
     if (idCaixa <= 0)
         return;
 
-    bool okD = false, okC = false, okB = false, okP = false;
+    bool okD = false, okC = false, okB = false, okP = false, okV = false;
     portugues.toDouble(ui->Ledit_Dinheiro->text(), &okD);
     portugues.toDouble(ui->Ledit_Credito->text(), &okC);
     portugues.toDouble(ui->Ledit_Debito->text(), &okB);
     portugues.toDouble(ui->Ledit_Pix->text(), &okP);
-    if (!okD || !okC || !okB || !okP) {
+    portugues.toDouble(ui->Ledit_Voucher->text(), &okV);
+    if (!okD || !okC || !okB || !okP || !okV) {
         QMessageBox::warning(this, "Fechar caixa", "Informe o valor contado em todas as formas de pagamento.");
         return;
     }
