@@ -246,7 +246,7 @@ ListaComprasJanela::ListaComprasJanela(QWidget *parent)
     auto *entrada = new QHBoxLayout;
     ledProduto = new QLineEdit(this);
     ledProduto->setPlaceholderText(QStringLiteral("Produto"));
-    Produto_service produtos;
+    Produto_Service produtos;
     QStringList nomes;
     for (const ProdutoDTO &p : produtos.listarParaEtiquetas(false))
         nomes << semMarca(p.descricao);
