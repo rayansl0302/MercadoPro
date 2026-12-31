@@ -13,6 +13,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -24,6 +25,212 @@ const char *kChave = "listaCompras/itens";
 QByteArray linha(const QString &texto)
 {
     return texto.toLocal8Bit() + '\n';
+}
+
+// O cadastro não tem campo de marca: tira as marcas conhecidas do nome, porque a lista de compras
+// é pelo menor preço ("QUEIJO MUSSARELA", sem a marca). Marca nova: dá para corrigir o nome na lista.
+QString semMarca(const QString &descricao)
+{
+    static const QStringList marcas = {
+        "BOMBRIL PINHO BRILL",
+        "SHOWKINHO TIROL",
+        "TURMA DA MONICA",
+        "AGUAS DO PORTO",
+        "MANSAO MAROMBA",
+        "CHEIRINHO BOM",
+        "BELLA E CHICK",
+        "SILVER FESTAS",
+        "SKALA BRASIL",
+        "RIO IMPERIAL",
+        "DIAS DAVILA",
+        "SANTA JOANA",
+        "PINHO BRILL",
+        "SILVERFESTA",
+        "INTIMO PLUS",
+        "BOM DE FOGO",
+        "BOM DE BOLA",
+        "DONA MARIA",
+        "PETROPOLIS",
+        "QBOA SENSE",
+        "HERBISSIMO",
+        "DONA BENTA",
+        "SAN MARCUS",
+        "CABO VERDE",
+        "LUZ DIVINA",
+        "ITALAKINHO",
+        "GULA CHIPS",
+        "PINDORAMA",
+        "MILFONTES",
+        "SAO JORGE",
+        "GAMELEIRA",
+        "CHAS REAL",
+        "DR.OETKER",
+        "PALMOLIVE",
+        "CASABERTA",
+        "MARAJOARA",
+        "CONFIANCA",
+        "MAURICEIA",
+        "ANTARTICA",
+        "BEM TE VI",
+        "DELICASY",
+        "SALVADOR",
+        "GABOARDI",
+        "ITAIPAVA",
+        "FERREIRA",
+        "RADIANTE",
+        "BRANDINI",
+        "QUALIMAX",
+        "GOSTOSIN",
+        "FRISKIES",
+        "FROSKIES",
+        "ABSOLUTO",
+        "PODEROSO",
+        "BOM COCO",
+        "BOMGOSTO",
+        "NATVILLE",
+        "BRUBALAR",
+        "FAVORITA",
+        "PERDIGAO",
+        "POTIGUAR",
+        "SAO BRAZ",
+        "CURIFEST",
+        "CONFOFEX",
+        "SABOREAR",
+        "MORIONGO",
+        "MURIONGO",
+        "FIGUEIRA",
+        "PALMERON",
+        "DELIGEL",
+        "INTIMUS",
+        "CLORITO",
+        "PALADAR",
+        "BOZZANO",
+        "MONANGE",
+        "SANPLUS",
+        "ASSOLAN",
+        "JEITOSA",
+        "BOMILHO",
+        "HUGGIES",
+        "BENDITO",
+        "BETANIA",
+        "JULIETA",
+        "IPANEMA",
+        "BRETUTI",
+        "MIRAMAR",
+        "DAFRUTA",
+        "MAGUARY",
+        "PRATISY",
+        "CAPRICE",
+        "LULINHA",
+        "AMISSE",
+        "MELEVE",
+        "BULNEZ",
+        "EKOBOM",
+        "MARCIA",
+        "KIMIMO",
+        "QUAKER",
+        "D OURO",
+        "MELITA",
+        "MARATA",
+        "AMSTEL",
+        "DAMARE",
+        "DORONA",
+        "POLIAL",
+        "FERMIX",
+        "BONARE",
+        "CONDOR",
+        "DU BOM",
+        "RENATA",
+        "BECELL",
+        "DELINE",
+        "MILKLY",
+        "AURORA",
+        "FARMAX",
+        "PUREZA",
+        "STYLUS",
+        "ENXUTA",
+        "CERISA",
+        "INDAIA",
+        "BRILUX",
+        "BELLA",
+        "CAETE",
+        "SONHO",
+        "MAGIC",
+        "7BELO",
+        "A BOA",
+        "MAGGI",
+        "SCHIN",
+        "SKALA",
+        "ABOVE",
+        "FINNA",
+        "DUBOM",
+        "DUSUL",
+        "QUALY",
+        "CYANA",
+        "MARAN",
+        "DARMA",
+        "LEBRE",
+        "AGITO",
+        "PULSI",
+        "MELLO",
+        "FOFEX",
+        "PIMPO",
+        "BARLA",
+        "MIKAO",
+        "BELA",
+        "FLOC",
+        "SABE",
+        "EVEN",
+        "ATOL",
+        "TEIU",
+        "NAVY",
+        "REAL",
+        "RICO",
+        "CUCO",
+        "LARA",
+        "MOCA",
+        "GALO",
+        "RICA",
+        "TONY",
+        "EIEL",
+        "LIZA",
+        "SOYA",
+        "YULO",
+        "SOFT",
+        "MALU",
+        "GOOB",
+        "BONO",
+        "SYN",
+        "LOA",
+        "YPE",
+        "OLE",
+        "ALA",
+        "RO",
+        "RI",
+        "RE",
+        "PE",
+        "3G",
+        "XA",
+        "BE",
+        "DB",
+        "OK"
+    };
+    static const QRegularExpression padrao = [] {
+        QStringList partes;
+        for (const QString &m : marcas)     // já vêm das mais compridas para as mais curtas
+            partes << QRegularExpression::escape(m);
+        return QRegularExpression(QStringLiteral("(?<![\\w.])(?:") + partes.join('|') + QStringLiteral("|FAT)(?![\\w.])"));
+    }();
+    static const QRegularExpression queijo(QStringLiteral("\\bQJO\\b"));
+    static const QRegularExpression tracoSolto(QStringLiteral("( -)+(?= |$)"));
+    static const QRegularExpression pontas(QStringLiteral("^[\\s-]+|[\\s-]+$"));
+    QString s = descricao.simplified().toUpper();
+    s.replace(queijo, QStringLiteral("QUEIJO"));
+    s.replace(padrao, QStringLiteral(" "));
+    s = s.simplified();
+    s.remove(tracoSolto);
+    s.remove(pontas);
+    return s;
 }
 }
 
@@ -42,7 +249,10 @@ ListaComprasJanela::ListaComprasJanela(QWidget *parent)
     Produto_service produtos;
     QStringList nomes;
     for (const ProdutoDTO &p : produtos.listarParaEtiquetas(false))
-        nomes << p.descricao.simplified();
+        nomes << semMarca(p.descricao);
+    nomes.removeDuplicates();    // as várias marcas do mesmo produto viram uma sugestão só
+    nomes.removeAll(QString());
+    nomes.sort();
     auto *completar = new QCompleter(nomes, this);
     completar->setCaseSensitivity(Qt::CaseInsensitive);
     completar->setFilterMode(Qt::MatchContains);
@@ -62,7 +272,8 @@ ListaComprasJanela::ListaComprasJanela(QWidget *parent)
     tabela->setHorizontalHeaderLabels({QStringLiteral("Produto"), QStringLiteral("Qtd")});
     tabela->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     tabela->setSelectionBehavior(QAbstractItemView::SelectRows);
-    tabela->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    // duplo clique corrige o nome (a quantidade continua só leitura)
+    tabela->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
     layout->addWidget(tabela, 1);
 
     auto *botoes = new QHBoxLayout;
@@ -79,6 +290,10 @@ ListaComprasJanela::ListaComprasJanela(QWidget *parent)
     for (QPushButton *b : {btnAdicionar, btnRemover, btnLimpar, btnImprimir})
         b->setAutoDefault(false);
 
+    connect(tabela, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *item) {
+        if (item->column() == 0 && tabela->item(item->row(), 1))
+            salvar();
+    });
     connect(ledProduto, &QLineEdit::returnPressed, this, [this]() { adicionar(); });
     connect(btnAdicionar, &QPushButton::clicked, this, [this]() { adicionar(); });
     connect(btnRemover, &QPushButton::clicked, this, [this]() {
@@ -123,6 +338,7 @@ void ListaComprasJanela::incluirLinha(const QString &nome, double quantidade)
     // 'g' evita "1,000" para quantidades inteiras
     auto *qtd = new QTableWidgetItem(QString::number(quantidade, 'g', 8).replace('.', ','));
     qtd->setData(Qt::UserRole, quantidade);
+    qtd->setFlags(qtd->flags() & ~Qt::ItemIsEditable);
     tabela->setItem(r, 1, qtd);
 }
 
